@@ -1,0 +1,229 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { Car, ShieldCheck, Building2, CalendarCheck, LogIn, LogOut } from 'lucide-react';
+import { apiFetch, AuthUser, clearAuth, getStoredUser, saveAuth } from '@/lib/api';
+
+export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null) => void }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [showModal, setShowModal] = useState(false);
+  const [mobile, setMobile] = useState('+919999900003');
+  const [otp, setOtp] = useState('123456');
+  const [name, setName] = useState('');
+  const [role, setRole] = useState<'CUSTOMER' | 'OWNER'>('CUSTOMER');
+  const [otpSent, setOtpSent] = useState(false);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const u = getStoredUser();
+    setUser(u);
+    onAuthChange?.(u);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function handleRequestOtp() {
+    setError('');
+    setLoading(true);
+    try {
+      await apiFetch('/auth/request-otp', {
+        method: 'POST',
+        body: JSON.stringify({ mobile }),
+      });
+      setOtpSent(true);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Failed to send OTP');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleVerifyOtp(customMobile?: string) {
+    setError('');
+    setLoading(true);
+    try {
+      const res = await apiFetch<{ accessToken: string; user: AuthUser }>('/auth/verify-otp', {
+        method: 'POST',
+        body: JSON.stringify({
+          mobile: customMobile || mobile,
+          otp: '123456',
+          name: name || undefined,
+          role,
+        }),
+      });
+      saveAuth(res.accessToken, res.user);
+      setUser(res.user);
+      onAuthChange?.(res.user);
+      setShowModal(false);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'OTP verification failed');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleLogout() {
+    clearAuth();
+    setUser(null);
+    onAuthChange?.(null);
+  }
+
+  return (
+    <>
+      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
+          <Link href="/" className="flex items-center gap-2 text-lg font-bold text-slate-900">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white">
+              <Car className="h-5 w-5" />
+            </span>
+            <span>Parking Spot</span>
+          </Link>
+
+          <nav className="flex items-center gap-2 sm:gap-4 text-sm font-medium">
+            <Link href="/" className="rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
+              Find Parking
+            </Link>
+            <Link href="/bookings" className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
+              <CalendarCheck className="h-4 w-4" />
+              <span className="hidden sm:inline">My Bookings</span>
+            </Link>
+            <Link href="/owner" className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
+              <Building2 className="h-4 w-4" />
+              <span className="hidden sm:inline">Owner Portal</span>
+            </Link>
+            <Link href="/admin" className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
+              <ShieldCheck className="h-4 w-4" />
+              <span className="hidden sm:inline">Admin</span>
+            </Link>
+
+            {user ? (
+              <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+                <span className="hidden md:inline rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
+                  {user.name} ({user.role})
+                </span>
+                <button
+                  onClick={handleLogout}
+                  className="flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Logout
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => setShowModal(true)}
+                className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                Sign In
+              </button>
+            )}
+          </nav>
+        </div>
+      </header>
+
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-bold text-slate-900">Sign In with Mobile OTP</h2>
+              <button onClick={() => setShowModal(false)} className="text-sm text-slate-500 hover:text-slate-700">
+                Close
+              </button>
+            </div>
+
+            <div className="mb-4 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
+              <p className="font-semibold mb-1.5">Quick Demo Accounts (Dev OTP: 123456):</p>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  onClick={() => handleVerifyOtp('+919999900003')}
+                  className="rounded-md bg-white border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
+                >
+                  Customer
+                </button>
+                <button
+                  onClick={() => handleVerifyOtp('+919999900002')}
+                  className="rounded-md bg-white border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
+                >
+                  Space Owner
+                </button>
+                <button
+                  onClick={() => handleVerifyOtp('+919999900001')}
+                  className="rounded-md bg-white border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
+                >
+                  Admin Ops
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
+                <input
+                  value={mobile}
+                  onChange={(e) => setMobile(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="+919876543210"
+                />
+              </div>
+
+              {!otpSent ? (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Name (new user)</label>
+                      <input
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        placeholder="Your name"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Role</label>
+                      <select
+                        value={role}
+                        onChange={(e) => setRole(e.target.value as 'CUSTOMER' | 'OWNER')}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      >
+                        <option value="CUSTOMER">Driver / Customer</option>
+                        <option value="OWNER">Parking Owner</option>
+                      </select>
+                    </div>
+                  </div>
+                  <button
+                    disabled={loading}
+                    onClick={handleRequestOtp}
+                    className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {loading ? 'Sending...' : 'Send OTP'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Enter OTP (Mock: 123456)</label>
+                    <input
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <button
+                    disabled={loading}
+                    onClick={() => handleVerifyOtp()}
+                    className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    {loading ? 'Verifying...' : 'Verify & Sign In'}
+                  </button>
+                </>
+              )}
+              {error && <p className="text-xs text-red-600">{error}</p>}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

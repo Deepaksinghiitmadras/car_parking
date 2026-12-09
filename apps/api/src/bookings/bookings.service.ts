@@ -1,0 +1,317 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import * as crypto from 'crypto';
+import Razorpay from 'razorpay';
+import { DatabaseService } from '../db/database.service';
+import { RedisService } from '../redis/redis.service';
+import { PriceBreakdown, VehicleType } from '@parkingspot/shared';
+
+export interface CreateHoldDto {
+  spaceId: string;
+  startAt: string;
+  endAt: string;
+  vehicleRegistration: string;
+  vehicleType: VehicleType;
+  idempotencyKey?: string;
+}
+
+@Injectable()
+export class BookingsService {
+  private readonly logger = new Logger(BookingsService.name);
+  private razorpay: Razorpay | null = null;
+
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly redis: RedisService,
+  ) {
+    if (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) {
+      this.razorpay = new Razorpay({
+        key_id: process.env.RAZORPAY_KEY_ID,
+        key_secret: process.env.RAZORPAY_KEY_SECRET,
+      });
+    }
+  }
+
+  async quote(spaceId: string, startAt: string, endAt: string): Promise<PriceBreakdown> {
+    const start = new Date(startAt);
+    const end = new Date(endAt);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+      throw new BadRequestException('Invalid startAt or endAt');
+    }
+
+    const spaceRes = await this.db.query<{
+      hourly_rate_inr: number;
+      commission_percent: number;
+    }>(
+      `SELECT hourly_rate_inr, commission_percent FROM parking_spaces WHERE id = $1 AND status = 'APPROVED'`,
+      [spaceId],
+    );
+    if (spaceRes.rows.length === 0) {
+      throw new NotFoundException('Approved parking space not found');
+    }
+
+    const { hourly_rate_inr, commission_percent } = spaceRes.rows[0];
+    const hours = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60)));
+    const parkingChargeInr = hours * hourly_rate_inr;
+    const platformFeeInr = Math.round((parkingChargeInr * commission_percent) / 100);
+    const gstInr = Math.round(platformFeeInr * 0.18);
+    const totalInr = parkingChargeInr + gstInr;
+    const ownerShareInr = parkingChargeInr - platformFeeInr;
+
+    return {
+      parkingChargeInr,
+      platformFeeInr,
+      gstInr,
+      totalInr,
+      ownerShareInr,
+      commissionPercent: commission_percent,
+    };
+  }
+
+  async createHoldAndOrder(customerId: string, dto: CreateHoldDto) {
+    const start = new Date(dto.startAt);
+    const end = new Date(dto.endAt);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+      throw new BadRequestException('Invalid booking time range');
+    }
+
+    const idempotencyKey =
+      dto.idempotencyKey || `${customerId}:${dto.spaceId}:${start.toISOString()}:${end.toISOString()}`;
+
+    // Return existing hold/confirmed booking if idempotencyKey matches
+    const existing = await this.db.query(
+      `SELECT b.*, p.razorpay_order_id FROM bookings b
+       LEFT JOIN payments p ON p.booking_id = b.id
+       WHERE b.idempotency_key = $1`,
+      [idempotencyKey],
+    );
+    if (existing.rows.length > 0) {
+      return {
+        booking: existing.rows[0],
+        razorpayKeyId: process.env.RAZORPAY_KEY_ID || null,
+        razorpayOrderId: existing.rows[0].razorpay_order_id,
+        devMode: !this.razorpay,
+      };
+    }
+
+    // Expire any stale holds for this space before checking availability
+    await this.db.query(
+      `UPDATE bookings SET status = 'EXPIRED', updated_at = NOW()
+       WHERE space_id = $1 AND status = 'HOLD' AND hold_expires_at < NOW()`,
+      [dto.spaceId],
+    );
+
+    const spaceCheck = await this.db.query<{ supported_vehicles: string[] }>(
+      `SELECT supported_vehicles FROM parking_spaces WHERE id = $1 AND status = 'APPROVED'`,
+      [dto.spaceId],
+    );
+    if (spaceCheck.rows.length === 0) {
+      throw new NotFoundException('Parking space not found or not approved');
+    }
+    if (!spaceCheck.rows[0].supported_vehicles.includes(dto.vehicleType)) {
+      throw new BadRequestException(`Vehicle type ${dto.vehicleType} is not permitted in this space`);
+    }
+
+    const windowCheck = await this.db.query(
+      `SELECT 1 FROM availability_windows
+       WHERE space_id = $1 AND status = 'ACTIVE' AND start_at <= $2 AND end_at >= $3`,
+      [dto.spaceId, start.toISOString(), end.toISOString()],
+    );
+    if (windowCheck.rows.length === 0) {
+      throw new ConflictException('Space is not available during the requested window');
+    }
+
+    const blockCheck = await this.db.query(
+      `SELECT 1 FROM availability_blocks
+       WHERE space_id = $1 AND tstzrange(start_at, end_at, '[)') && tstzrange($2::timestamptz, $3::timestamptz, '[)')`,
+      [dto.spaceId, start.toISOString(), end.toISOString()],
+    );
+    if (blockCheck.rows.length > 0) {
+      throw new ConflictException('Owner has blocked this time period');
+    }
+
+    const lockKey = `hold:${dto.spaceId}:${start.getTime()}:${end.getTime()}`;
+    const acquired = await this.redis.acquireHoldLock(lockKey, customerId, 420);
+    if (!acquired) {
+      throw new ConflictException('Another driver is currently checking out this slot');
+    }
+
+    const pricing = await this.quote(dto.spaceId, dto.startAt, dto.endAt);
+    const bookingCode = `PS-BKG-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    try {
+      const booking = await this.db.transaction(async (client) => {
+        const bRes = await client.query(
+          `
+          INSERT INTO bookings (
+            booking_code, customer_id, space_id, vehicle_registration, vehicle_type,
+            start_at, end_at, status, parking_charge_inr, platform_fee_inr, gst_inr,
+            total_inr, owner_share_inr, idempotency_key, hold_expires_at
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, $7, 'HOLD', $8, $9, $10, $11, $12, $13, NOW() + INTERVAL '7 minutes')
+          RETURNING *
+          `,
+          [
+            bookingCode,
+            customerId,
+            dto.spaceId,
+            dto.vehicleRegistration.toUpperCase(),
+            dto.vehicleType,
+            start.toISOString(),
+            end.toISOString(),
+            pricing.parkingChargeInr,
+            pricing.platformFeeInr,
+            pricing.gstInr,
+            pricing.totalInr,
+            pricing.ownerShareInr,
+            idempotencyKey,
+          ],
+        );
+
+        let razorpayOrderId = `order_dev_${bookingCode}`;
+        if (this.razorpay) {
+          const order = await this.razorpay.orders.create({
+            amount: pricing.totalInr * 100, // paise
+            currency: 'INR',
+            receipt: bookingCode,
+            notes: { bookingId: bRes.rows[0].id },
+          });
+          razorpayOrderId = order.id;
+        }
+
+        await client.query(
+          `INSERT INTO payments (booking_id, provider, razorpay_order_id, amount_inr, status)
+           VALUES ($1, 'RAZORPAY', $2, $3, 'PENDING')`,
+          [bRes.rows[0].id, razorpayOrderId, pricing.totalInr],
+        );
+
+        return { ...bRes.rows[0], razorpay_order_id: razorpayOrderId };
+      });
+
+      return {
+        booking,
+        razorpayKeyId: process.env.RAZORPAY_KEY_ID || null,
+        razorpayOrderId: booking.razorpay_order_id,
+        devMode: !this.razorpay,
+      };
+    } catch (err: unknown) {
+      await this.redis.releaseLock(lockKey);
+      if (typeof err === 'object' && err !== null && 'code' in err && (err as { code: string }).code === '23P01') {
+        throw new ConflictException('This time slot was just reserved by another driver');
+      }
+      throw err;
+    }
+  }
+
+  async handleRazorpayWebhook(rawBody: string, signature: string) {
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (secret) {
+      const expected = crypto
+        .createHmac('sha256', secret)
+        .update(rawBody)
+        .digest('hex');
+      if (expected !== signature) {
+        throw new UnauthorizedException('Invalid Razorpay webhook signature');
+      }
+    }
+
+    const event = JSON.parse(rawBody);
+    if (event.event === 'payment.captured' || event.event === 'order.paid') {
+      const paymentEntity = event.payload?.payment?.entity;
+      const orderId: string | undefined = paymentEntity?.order_id;
+      const paymentId: string | undefined = paymentEntity?.id;
+      if (orderId) {
+        await this.confirmBookingByOrderId(orderId, paymentId || `pay_${Date.now()}`);
+      }
+    }
+    return { received: true };
+  }
+
+  async confirmDevBooking(customerId: string, bookingId: string) {
+    if (this.razorpay) {
+      throw new BadRequestException('Dev confirmation is disabled when live Razorpay keys are configured');
+    }
+    const res = await this.db.query<{ razorpay_order_id: string }>(
+      `SELECT p.razorpay_order_id FROM payments p
+       JOIN bookings b ON b.id = p.booking_id
+       WHERE b.id = $1 AND b.customer_id = $2`,
+      [bookingId, customerId],
+    );
+    if (res.rows.length === 0) throw new NotFoundException('Booking not found');
+    return this.confirmBookingByOrderId(res.rows[0].razorpay_order_id, `pay_dev_${Date.now()}`);
+  }
+
+  private async confirmBookingByOrderId(orderId: string, paymentId: string) {
+    return this.db.transaction(async (client) => {
+      const payRes = await client.query<{ booking_id: string }>(
+        `UPDATE payments SET status = 'CAPTURED', razorpay_payment_id = $2, updated_at = NOW()
+         WHERE razorpay_order_id = $1 RETURNING booking_id`,
+        [orderId, paymentId],
+      );
+      if (payRes.rows.length === 0) {
+        throw new NotFoundException('Payment record not found');
+      }
+
+      const bookingId = payRes.rows[0].booking_id;
+      const qrToken = `PS-QR-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+
+      const bRes = await client.query(
+        `UPDATE bookings SET status = 'CONFIRMED', qr_token = $2, hold_expires_at = NULL, updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [bookingId, qrToken],
+      );
+      this.logger.log(`Booking ${bRes.rows[0].booking_code} CONFIRMED via Razorpay ${paymentId}`);
+      return bRes.rows[0];
+    });
+  }
+
+  async getMyBookings(customerId: string) {
+    const res = await this.db.query(
+      `
+      SELECT b.*, ps.title AS space_title, ps.slot_reference, ps.access_instructions,
+             p.society_name, p.address, p.locality, p.city, p.lat, p.lng, p.visitor_rules
+      FROM bookings b
+      JOIN parking_spaces ps ON ps.id = b.space_id
+      JOIN properties p ON p.id = ps.property_id
+      WHERE b.customer_id = $1
+      ORDER BY b.created_at DESC
+      `,
+      [customerId],
+    );
+    return res.rows;
+  }
+
+  async getOwnerBookings(ownerId: string) {
+    const res = await this.db.query(
+      `
+      SELECT b.*, ps.title AS space_title, ps.slot_reference, u.name AS customer_name
+      FROM bookings b
+      JOIN parking_spaces ps ON ps.id = b.space_id
+      JOIN users u ON u.id = b.customer_id
+      WHERE ps.owner_id = $1
+      ORDER BY b.start_at DESC
+      `,
+      [ownerId],
+    );
+    return res.rows;
+  }
+
+  async cancelBooking(userId: string, bookingId: string) {
+    const res = await this.db.query(
+      `UPDATE bookings SET status = 'CANCELLED', updated_at = NOW()
+       WHERE id = $1 AND customer_id = $2 AND status IN ('HOLD', 'CONFIRMED')
+       RETURNING *`,
+      [bookingId, userId],
+    );
+    if (res.rows.length === 0) {
+      throw new NotFoundException('Cancellable booking not found');
+    }
+    return res.rows[0];
+  }
+}

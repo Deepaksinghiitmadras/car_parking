@@ -1,0 +1,315 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { DatabaseService } from '../db/database.service';
+import { ParkingType, VehicleType } from '@parkingspot/shared';
+
+export interface SearchSpacesQuery {
+  q?: string;
+  lat?: number;
+  lng?: number;
+  radiusKm?: number;
+  startAt?: string;
+  endAt?: string;
+  vehicleType?: VehicleType;
+  parkingType?: ParkingType;
+}
+
+export interface CreateSpaceDto {
+  societyName: string;
+  address: string;
+  locality: string;
+  city: string;
+  pinCode: string;
+  lat: number;
+  lng: number;
+  visitorRules?: string;
+  title: string;
+  slotReference: string;
+  floorLabel?: string;
+  parkingType: ParkingType;
+  supportedVehicles: VehicleType[];
+  dimensions?: string;
+  facilities?: string[];
+  accessInstructions?: string;
+  submitForReview?: boolean;
+}
+
+@Injectable()
+export class SpacesService {
+  constructor(private readonly db: DatabaseService) {}
+
+  async searchSpaces(query: SearchSpacesQuery) {
+    const params: unknown[] = [];
+    const conditions: string[] = [
+      `ps.status = 'APPROVED'`,
+      `p.permission_status = 'VERIFIED'`,
+    ];
+
+    let distanceSelect = `0::double precision AS distance_meters`;
+
+    if (
+      typeof query.lat === 'number' &&
+      !Number.isNaN(query.lat) &&
+      typeof query.lng === 'number' &&
+      !Number.isNaN(query.lng)
+    ) {
+      const radiusMeters = (query.radiusKm || 10) * 1000;
+      params.push(query.lng, query.lat, radiusMeters);
+      const lngIdx = params.length - 2;
+      const latIdx = params.length - 1;
+      const radIdx = params.length;
+      distanceSelect = `ST_Distance(p.geo_point, ST_SetSRID(ST_MakePoint($${lngIdx}, $${latIdx}), 4326)::geography) AS distance_meters`;
+      conditions.push(
+        `ST_DWithin(p.geo_point, ST_SetSRID(ST_MakePoint($${lngIdx}, $${latIdx}), 4326)::geography, $${radIdx})`,
+      );
+    }
+
+    if (query.q && query.q.trim()) {
+      params.push(`%${query.q.trim()}%`);
+      const qIdx = params.length;
+      conditions.push(
+        `(p.locality ILIKE $${qIdx} OR p.city ILIKE $${qIdx} OR p.society_name ILIKE $${qIdx} OR ps.title ILIKE $${qIdx})`,
+      );
+    }
+
+    if (query.vehicleType) {
+      params.push(query.vehicleType);
+      conditions.push(`$${params.length} = ANY(ps.supported_vehicles)`);
+    }
+
+    if (query.parkingType) {
+      params.push(query.parkingType);
+      conditions.push(`ps.parking_type = $${params.length}`);
+    }
+
+    if (query.startAt && query.endAt) {
+      const start = new Date(query.startAt);
+      const end = new Date(query.endAt);
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+        throw new BadRequestException('Invalid startAt / endAt time window');
+      }
+      params.push(start.toISOString(), end.toISOString());
+      const sIdx = params.length - 1;
+      const eIdx = params.length;
+
+      conditions.push(`
+        EXISTS (
+          SELECT 1 FROM availability_windows aw
+          WHERE aw.space_id = ps.id
+            AND aw.status = 'ACTIVE'
+            AND aw.start_at <= $${sIdx}::timestamptz
+            AND aw.end_at >= $${eIdx}::timestamptz
+        )
+      `);
+
+      conditions.push(`
+        NOT EXISTS (
+          SELECT 1 FROM availability_blocks ab
+          WHERE ab.space_id = ps.id
+            AND tstzrange(ab.start_at, ab.end_at, '[)') && tstzrange($${sIdx}::timestamptz, $${eIdx}::timestamptz, '[)')
+        )
+      `);
+
+      conditions.push(`
+        NOT EXISTS (
+          SELECT 1 FROM bookings b
+          WHERE b.space_id = ps.id
+            AND (
+              b.status IN ('CONFIRMED', 'CHECKED_IN')
+              OR (b.status = 'HOLD' AND (b.hold_expires_at IS NULL OR b.hold_expires_at > NOW()))
+            )
+            AND tstzrange(b.start_at, b.end_at, '[)') && tstzrange($${sIdx}::timestamptz, $${eIdx}::timestamptz, '[)')
+        )
+      `);
+    }
+
+    const sql = `
+      SELECT
+        ps.id,
+        ps.listing_code,
+        ps.title,
+        ps.slot_reference,
+        ps.floor_label,
+        ps.parking_type,
+        ps.supported_vehicles,
+        ps.dimensions,
+        ps.facilities,
+        ps.hourly_rate_inr,
+        ps.commission_percent,
+        ps.status,
+        p.society_name,
+        p.address,
+        p.locality,
+        p.city,
+        p.pin_code,
+        p.lat,
+        p.lng,
+        p.visitor_rules,
+        ${distanceSelect}
+      FROM parking_spaces ps
+      JOIN properties p ON p.id = ps.property_id
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY distance_meters ASC, ps.hourly_rate_inr ASC
+      LIMIT 50
+    `;
+
+    const res = await this.db.query(sql, params);
+    return res.rows;
+  }
+
+  async getSpaceById(id: string) {
+    const res = await this.db.query(
+      `
+      SELECT
+        ps.*,
+        p.society_name,
+        p.address,
+        p.locality,
+        p.city,
+        p.pin_code,
+        p.lat,
+        p.lng,
+        p.permission_status,
+        p.visitor_rules
+      FROM parking_spaces ps
+      JOIN properties p ON p.id = ps.property_id
+      WHERE ps.id = $1
+      `,
+      [id],
+    );
+    if (res.rows.length === 0) {
+      throw new NotFoundException('Parking space not found');
+    }
+
+    const windows = await this.db.query(
+      `SELECT id, start_at, end_at, status FROM availability_windows WHERE space_id = $1 AND end_at > NOW() ORDER BY start_at ASC`,
+      [id],
+    );
+    const blocks = await this.db.query(
+      `SELECT id, start_at, end_at, reason FROM availability_blocks WHERE space_id = $1 AND end_at > NOW() ORDER BY start_at ASC`,
+      [id],
+    );
+
+    return {
+      ...res.rows[0],
+      availabilityWindows: windows.rows,
+      availabilityBlocks: blocks.rows,
+    };
+  }
+
+  async createSpace(ownerId: string, dto: CreateSpaceDto) {
+    return this.db.transaction(async (client) => {
+      const propRes = await client.query<{ id: string }>(
+        `
+        INSERT INTO properties (society_name, address, locality, city, pin_code, lat, lng, geo_point, permission_status, visitor_rules)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, ST_SetSRID(ST_MakePoint($7, $6), 4326)::geography, 'PENDING', $8)
+        RETURNING id
+        `,
+        [
+          dto.societyName,
+          dto.address,
+          dto.locality,
+          dto.city,
+          dto.pinCode,
+          dto.lat,
+          dto.lng,
+          dto.visitorRules || null,
+        ],
+      );
+
+      const listingCode = `PS-${dto.city.slice(0, 3).toUpperCase()}-${Math.floor(100000 + Math.random() * 900000)}`;
+      const status = dto.submitForReview ? 'SUBMITTED' : 'DRAFT';
+
+      const spaceRes = await client.query(
+        `
+        INSERT INTO parking_spaces (
+          listing_code, property_id, owner_id, title, slot_reference, floor_label,
+          parking_type, supported_vehicles, dimensions, facilities, access_instructions, status
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        RETURNING *
+        `,
+        [
+          listingCode,
+          propRes.rows[0].id,
+          ownerId,
+          dto.title,
+          dto.slotReference,
+          dto.floorLabel || null,
+          dto.parkingType,
+          dto.supportedVehicles,
+          dto.dimensions || null,
+          dto.facilities || [],
+          dto.accessInstructions || null,
+          status,
+        ],
+      );
+
+      await client.query(
+        `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata)
+         VALUES ($1, 'SPACE_CREATED', 'PARKING_SPACE', $2, $3)`,
+        [ownerId, spaceRes.rows[0].id, JSON.stringify({ status })],
+      );
+
+      return spaceRes.rows[0];
+    });
+  }
+
+  async getOwnerSpaces(ownerId: string) {
+    const res = await this.db.query(
+      `
+      SELECT ps.*, p.society_name, p.locality, p.city, p.permission_status
+      FROM parking_spaces ps
+      JOIN properties p ON p.id = ps.property_id
+      WHERE ps.owner_id = $1
+      ORDER BY ps.created_at DESC
+      `,
+      [ownerId],
+    );
+    return res.rows;
+  }
+
+  async addAvailabilityWindow(
+    ownerId: string,
+    spaceId: string,
+    startAt: string,
+    endAt: string,
+  ) {
+    await this.assertOwnership(ownerId, spaceId);
+    const res = await this.db.query(
+      `INSERT INTO availability_windows (space_id, start_at, end_at) VALUES ($1, $2, $3) RETURNING *`,
+      [spaceId, startAt, endAt],
+    );
+    return res.rows[0];
+  }
+
+  async addBlockOut(
+    ownerId: string,
+    spaceId: string,
+    startAt: string,
+    endAt: string,
+    reason?: string,
+  ) {
+    await this.assertOwnership(ownerId, spaceId);
+    const res = await this.db.query(
+      `INSERT INTO availability_blocks (space_id, start_at, end_at, reason) VALUES ($1, $2, $3, $4) RETURNING *`,
+      [spaceId, startAt, endAt, reason || 'Owner personal use'],
+    );
+    return res.rows[0];
+  }
+
+  private async assertOwnership(ownerId: string, spaceId: string) {
+    const res = await this.db.query<{ owner_id: string }>(
+      'SELECT owner_id FROM parking_spaces WHERE id = $1',
+      [spaceId],
+    );
+    if (res.rows.length === 0) throw new NotFoundException('Space not found');
+    if (res.rows[0].owner_id !== ownerId) {
+      throw new ForbiddenException('You do not own this parking space');
+    }
+  }
+}

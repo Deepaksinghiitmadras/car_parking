@@ -1,0 +1,472 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { MapPin, Clock, Car, Shield, CheckCircle2, QrCode, Search } from 'lucide-react';
+import { Navbar } from '@/components/Navbar';
+import { apiFetch, getStoredUser } from '@/lib/api';
+import type { PriceBreakdown, VehicleType, ParkingType } from '@parkingspot/shared';
+
+interface SpaceResult {
+  id: string;
+  listing_code: string;
+  title: string;
+  slot_reference: string;
+  floor_label: string | null;
+  parking_type: ParkingType;
+  supported_vehicles: VehicleType[];
+  dimensions: string | null;
+  facilities: string[];
+  hourly_rate_inr: number;
+  society_name: string;
+  address: string;
+  locality: string;
+  city: string;
+  lat: number;
+  lng: number;
+  visitor_rules: string | null;
+}
+
+export default function HomePage() {
+  const [query, setQuery] = useState('');
+  const [vehicleType, setVehicleType] = useState<VehicleType>('HATCHBACK');
+  const [parkingType, setParkingType] = useState<string>('');
+  const [durationHours, setDurationHours] = useState(4);
+  const [startDateTime, setStartDateTime] = useState(() => {
+    const d = new Date(Date.now() + 60 * 60 * 1000);
+    d.setMinutes(0, 0, 0);
+    return d.toISOString().slice(0, 16);
+  });
+
+  const [spaces, setSpaces] = useState<SpaceResult[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [selectedSpace, setSelectedSpace] = useState<SpaceResult | null>(null);
+  const [quote, setQuote] = useState<PriceBreakdown | null>(null);
+  const [vehicleReg, setVehicleReg] = useState('DL 01 AB 1234');
+  const [bookingStep, setBookingStep] = useState<'QUOTE' | 'PAYMENT' | 'CONFIRMED'>('QUOTE');
+  const [confirmedBooking, setConfirmedBooking] = useState<{
+    id: string;
+    booking_code: string;
+    qr_token: string;
+    total_inr: number;
+  } | null>(null);
+  const [holdData, setHoldData] = useState<{
+    booking: { id: string; booking_code: string; total_inr: number };
+    razorpayOrderId: string;
+    devMode: boolean;
+  } | null>(null);
+  const [error, setError] = useState('');
+
+  function computeWindow() {
+    const start = new Date(startDateTime);
+    const end = new Date(start.getTime() + durationHours * 60 * 60 * 1000);
+    return { startAt: start.toISOString(), endAt: end.toISOString() };
+  }
+
+  async function searchSpaces() {
+    setLoading(true);
+    setError('');
+    try {
+      const { startAt, endAt } = computeWindow();
+      const params = new URLSearchParams({
+        vehicleType,
+        startAt,
+        endAt,
+      });
+      if (query.trim()) params.set('q', query.trim());
+      if (parkingType) params.set('parkingType', parkingType);
+      const data = await apiFetch<SpaceResult[]>(`/spaces/search?${params.toString()}`);
+      setSpaces(data);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Failed to load spaces');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    searchSpaces();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function openReserveModal(space: SpaceResult) {
+    setSelectedSpace(space);
+    setBookingStep('QUOTE');
+    setConfirmedBooking(null);
+    setHoldData(null);
+    setError('');
+    try {
+      const { startAt, endAt } = computeWindow();
+      const q = await apiFetch<PriceBreakdown>(
+        `/bookings/quote?spaceId=${space.id}&startAt=${encodeURIComponent(startAt)}&endAt=${encodeURIComponent(endAt)}`,
+      );
+      setQuote(q);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Could not fetch quote');
+    }
+  }
+
+  async function handleHoldAndPay() {
+    if (!selectedSpace) return;
+    if (!getStoredUser()) {
+      setError('Please Sign In first using the top-right Sign In button.');
+      return;
+    }
+    setError('');
+    try {
+      const { startAt, endAt } = computeWindow();
+      const res = await apiFetch<{
+        booking: { id: string; booking_code: string; total_inr: number };
+        razorpayOrderId: string;
+        devMode: boolean;
+      }>('/bookings/hold', {
+        method: 'POST',
+        body: JSON.stringify({
+          spaceId: selectedSpace.id,
+          startAt,
+          endAt,
+          vehicleRegistration: vehicleReg,
+          vehicleType,
+        }),
+      });
+      setHoldData(res);
+      setBookingStep('PAYMENT');
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Could not reserve slot');
+    }
+  }
+
+  async function handleDevConfirm() {
+    if (!holdData) return;
+    setError('');
+    try {
+      const confirmed = await apiFetch<{
+        id: string;
+        booking_code: string;
+        qr_token: string;
+        total_inr: number;
+      }>(`/bookings/${holdData.booking.id}/dev-confirm`, {
+        method: 'POST',
+      });
+      setConfirmedBooking(confirmed);
+      setBookingStep('CONFIRMED');
+      searchSpaces();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Payment confirmation failed');
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      <Navbar />
+
+      <main className="mx-auto max-w-6xl px-4 py-8">
+        {/* Hero & Search Bar */}
+        <section className="rounded-2xl bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 p-6 sm:p-8 text-white shadow-lg mb-8">
+          <div className="max-w-2xl mb-6">
+            <span className="inline-block rounded-full bg-blue-500/20 border border-blue-400/30 px-3 py-1 text-xs font-semibold text-blue-200 mb-3">
+              Verified Residential & Society Parking • Hourly & Daily
+            </span>
+            <h1 className="text-2xl sm:text-4xl font-bold tracking-tight">
+              Find & reserve private parking near your destination.
+            </h1>
+            <p className="mt-2 text-sm text-slate-300">
+              Society-approved bays, guaranteed time-slot locks, transparent Razorpay checkout, and instant QR gate pass.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-white/10 backdrop-blur rounded-xl p-3 border border-white/15">
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-blue-200 mb-1">
+                Locality / Society
+              </label>
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="e.g. Sector 62, Sector 18, Noida..."
+                className="w-full rounded-lg bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-blue-200 mb-1">
+                Arrival
+              </label>
+              <input
+                type="datetime-local"
+                value={startDateTime}
+                onChange={(e) => setStartDateTime(e.target.value)}
+                className="w-full rounded-lg bg-white px-3 py-2 text-sm text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-blue-200 mb-1">
+                Duration & Vehicle
+              </label>
+              <div className="flex gap-1.5">
+                <select
+                  value={durationHours}
+                  onChange={(e) => setDurationHours(Number(e.target.value))}
+                  className="w-1/2 rounded-lg bg-white px-2 py-2 text-sm text-slate-900"
+                >
+                  {[1, 2, 4, 6, 8, 12, 24].map((h) => (
+                    <option key={h} value={h}>
+                      {h}h
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={vehicleType}
+                  onChange={(e) => setVehicleType(e.target.value as VehicleType)}
+                  className="w-1/2 rounded-lg bg-white px-2 py-2 text-sm text-slate-900"
+                >
+                  <option value="HATCHBACK">Hatchback</option>
+                  <option value="SEDAN">Sedan</option>
+                  <option value="SUV">SUV</option>
+                  <option value="TWO_WHEELER">2-Wheeler</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-end">
+              <button
+                onClick={searchSpaces}
+                disabled={loading}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-500 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-400 transition"
+              >
+                <Search className="h-4 w-4" />
+                {loading ? 'Searching...' : 'Search'}
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-300">
+            <span>Filter type:</span>
+            {['', 'BASEMENT', 'COVERED', 'STILT', 'OPEN'].map((t) => (
+              <button
+                key={t || 'ALL'}
+                onClick={() => setParkingType(t)}
+                className={`rounded-full px-3 py-1 border transition ${
+                  parkingType === t
+                    ? 'bg-white text-slate-900 border-white font-semibold'
+                    : 'border-white/25 hover:bg-white/10'
+                }`}
+              >
+                {t || 'All Types'}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {error && (
+          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        {/* Results Grid */}
+        <section>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-bold text-slate-900">
+              Available Verified Spaces ({spaces.length})
+            </h2>
+          </div>
+
+          {spaces.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-slate-500">
+              No spaces match your selected window and filters. Try adjusting the time or clearing the locality filter.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {spaces.map((space) => (
+                <div
+                  key={space.id}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm hover:shadow-md transition"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                          <Shield className="h-3 w-3" /> RWA Verified • {space.parking_type}
+                        </span>
+                        <h3 className="mt-2 text-base font-bold text-slate-900">{space.title}</h3>
+                        <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-600">
+                          <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                          {space.society_name}, {space.locality}, {space.city}
+                        </p>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <p className="text-xl font-bold text-slate-900">
+                          ₹{space.hourly_rate_inr * durationHours}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          ₹{space.hourly_rate_inr}/hr • {durationHours}h
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap gap-1.5">
+                      {space.supported_vehicles.map((v) => (
+                        <span
+                          key={v}
+                          className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                        >
+                          <Car className="h-3 w-3" /> {v}
+                        </span>
+                      ))}
+                      {space.facilities.map((f) => (
+                        <span
+                          key={f}
+                          className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700"
+                        >
+                          {f.replace('_', ' ')}
+                        </span>
+                      ))}
+                    </div>
+
+                    {space.dimensions && (
+                      <p className="mt-2 text-xs text-slate-500">Dimensions: {space.dimensions}</p>
+                    )}
+                  </div>
+
+                  <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
+                    <span className="flex items-center gap-1 text-xs text-slate-500">
+                      <Clock className="h-3.5 w-3.5" /> Slot {space.slot_reference}
+                    </span>
+                    <button
+                      onClick={() => openReserveModal(space)}
+                      className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 transition"
+                    >
+                      View & Reserve
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+
+      {/* Checkout / Reserve Modal */}
+      {selectedSpace && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between mb-4">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">{selectedSpace.title}</h3>
+                <p className="text-xs text-slate-500">
+                  {selectedSpace.society_name}, {selectedSpace.locality}
+                </p>
+              </div>
+              <button
+                onClick={() => setSelectedSpace(null)}
+                className="text-sm text-slate-500 hover:text-slate-700"
+              >
+                Close
+              </button>
+            </div>
+
+            {bookingStep === 'QUOTE' && quote && (
+              <div className="space-y-4">
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-sm space-y-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">Parking Charge ({durationHours} hrs)</span>
+                    <span className="font-medium">₹{quote.parkingChargeInr}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">GST (18% on platform fee)</span>
+                    <span className="font-medium">₹{quote.gstInr}</span>
+                  </div>
+                  <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold text-slate-900">
+                    <span>Total Payable</span>
+                    <span>₹{quote.totalInr}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Vehicle Registration Number
+                  </label>
+                  <input
+                    value={vehicleReg}
+                    onChange={(e) => setVehicleReg(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase"
+                    placeholder="DL 01 AB 1234"
+                  />
+                </div>
+
+                {selectedSpace.visitor_rules && (
+                  <p className="rounded-lg bg-blue-50 p-3 text-xs text-blue-800">
+                    <strong>Society Rules:</strong> {selectedSpace.visitor_rules}
+                  </p>
+                )}
+
+                {error && <p className="text-xs text-red-600">{error}</p>}
+
+                <button
+                  onClick={handleHoldAndPay}
+                  className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700"
+                >
+                  Lock Slot (7 min Hold) & Proceed to Razorpay
+                </button>
+              </div>
+            )}
+
+            {bookingStep === 'PAYMENT' && holdData && (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                  <p className="font-semibold">Slot Locked for 7 Minutes</p>
+                  <p className="text-xs mt-1">
+                    Booking Ref: <strong>{holdData.booking.booking_code}</strong> • Razorpay Order:{' '}
+                    <code>{holdData.razorpayOrderId}</code>
+                  </p>
+                </div>
+
+                <p className="text-sm text-slate-700">
+                  Amount to pay: <strong>₹{holdData.booking.total_inr}</strong> (UPI, Cards, NetBanking via Razorpay)
+                </p>
+
+                {holdData.devMode ? (
+                  <button
+                    onClick={handleDevConfirm}
+                    className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white hover:bg-emerald-700"
+                  >
+                    Simulate Razorpay Payment Success (Dev Mode)
+                  </button>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Razorpay Checkout modal ready for live/test key.
+                  </p>
+                )}
+                {error && <p className="text-xs text-red-600">{error}</p>}
+              </div>
+            )}
+
+            {bookingStep === 'CONFIRMED' && confirmedBooking && (
+              <div className="text-center space-y-4 py-2">
+                <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
+                <div>
+                  <h4 className="text-lg font-bold text-slate-900">Booking Confirmed!</h4>
+                  <p className="text-xs text-slate-500">
+                    Booking ID: <strong>{confirmedBooking.booking_code}</strong>
+                  </p>
+                </div>
+
+                <div className="mx-auto max-w-xs rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-4">
+                  <QrCode className="mx-auto h-16 w-16 text-slate-800 mb-2" />
+                  <p className="font-mono text-sm font-bold text-slate-900">
+                    {confirmedBooking.qr_token}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Show this digital pass to society security at entry
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

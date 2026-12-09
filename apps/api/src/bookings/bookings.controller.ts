@@ -1,0 +1,67 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Param,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { BookingsService, CreateHoldDto } from './bookings.service';
+import { JwtAuthGuard, Roles, RolesGuard } from '../auth/auth.guard';
+
+@Controller('bookings')
+export class BookingsController {
+  constructor(private readonly bookingsService: BookingsService) {}
+
+  @Get('quote')
+  quote(
+    @Query('spaceId') spaceId: string,
+    @Query('startAt') startAt: string,
+    @Query('endAt') endAt: string,
+  ) {
+    return this.bookingsService.quote(spaceId, startAt, endAt);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('hold')
+  createHold(@Req() req: { user: { sub: string } }, @Body() dto: CreateHoldDto) {
+    return this.bookingsService.createHoldAndOrder(req.user.sub, dto);
+  }
+
+  @Post('webhooks/razorpay')
+  razorpayWebhook(
+    @Req() req: { rawBody?: Buffer; body: unknown },
+    @Headers('x-razorpay-signature') signature: string,
+  ) {
+    const raw = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body);
+    return this.bookingsService.handleRazorpayWebhook(raw, signature || '');
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/dev-confirm')
+  confirmDev(@Req() req: { user: { sub: string } }, @Param('id') id: string) {
+    return this.bookingsService.confirmDevBooking(req.user.sub, id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('my')
+  getMyBookings(@Req() req: { user: { sub: string } }) {
+    return this.bookingsService.getMyBookings(req.user.sub);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN')
+  @Get('owner')
+  getOwnerBookings(@Req() req: { user: { sub: string } }) {
+    return this.bookingsService.getOwnerBookings(req.user.sub);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/cancel')
+  cancel(@Req() req: { user: { sub: string } }, @Param('id') id: string) {
+    return this.bookingsService.cancelBooking(req.user.sub, id);
+  }
+}

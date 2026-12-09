@@ -1,0 +1,103 @@
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { DatabaseService } from '../db/database.service';
+import { RedisService } from '../redis/redis.service';
+import { UserRole } from '@parkingspot/shared';
+
+export interface UserRow {
+  id: string;
+  role: UserRole;
+  name: string;
+  mobile: string;
+  email: string | null;
+}
+
+@Injectable()
+export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly redis: RedisService,
+    private readonly jwtService: JwtService,
+  ) {}
+
+  async requestOtp(mobile: string) {
+    const normalized = mobile.trim();
+    const provider = process.env.OTP_PROVIDER || 'mock';
+    const otp =
+      provider === 'mock'
+        ? '123456'
+        : Math.floor(100000 + Math.random() * 900000).toString();
+
+    await this.redis.setValue(`otp:${normalized}`, otp, 300);
+
+    if (provider === 'mock') {
+      this.logger.log(`[DEV MOCK OTP] Mobile: ${normalized} -> OTP: ${otp}`);
+      return {
+        message: 'OTP sent (Dev Mock mode)',
+        provider: 'mock',
+        devOtpHint: otp,
+      };
+    }
+
+    // Future: Resend Email OTP or Firebase Phone Auth hook
+    this.logger.log(`OTP dispatched via ${provider} for ${normalized}`);
+    return { message: 'OTP sent', provider };
+  }
+
+  async verifyOtp(mobile: string, otp: string, name?: string, role?: UserRole) {
+    const normalized = mobile.trim();
+    const stored = await this.redis.getValue(`otp:${normalized}`);
+    const isMockBypass = (process.env.OTP_PROVIDER || 'mock') === 'mock' && otp === '123456';
+
+    if (!isMockBypass && (!stored || stored !== otp)) {
+      throw new UnauthorizedException('Invalid or expired OTP');
+    }
+    await this.redis.releaseLock(`otp:${normalized}`);
+
+    const existing = await this.db.query<UserRow>(
+      'SELECT id, role, name, mobile, email FROM users WHERE mobile = $1',
+      [normalized],
+    );
+
+    let user: UserRow;
+    if (existing.rows.length > 0) {
+      user = existing.rows[0];
+    } else {
+      const assignedRole: UserRole = role === 'OWNER' ? 'OWNER' : 'CUSTOMER';
+      const inserted = await this.db.query<UserRow>(
+        `INSERT INTO users (role, name, mobile)
+         VALUES ($1, $2, $3)
+         RETURNING id, role, name, mobile, email`,
+        [assignedRole, name?.trim() || 'Parking Spot User', normalized],
+      );
+      user = inserted.rows[0];
+      if (assignedRole === 'OWNER') {
+        await this.db.query(
+          'INSERT INTO owner_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING',
+          [user.id],
+        );
+      }
+    }
+
+    const accessToken = await this.jwtService.signAsync({
+      sub: user.id,
+      role: user.role,
+      mobile: user.mobile,
+    });
+
+    return { accessToken, user };
+  }
+
+  async getMe(userId: string) {
+    const res = await this.db.query<UserRow>(
+      'SELECT id, role, name, mobile, email FROM users WHERE id = $1',
+      [userId],
+    );
+    if (res.rows.length === 0) {
+      throw new UnauthorizedException('User not found');
+    }
+    return res.rows[0];
+  }
+}

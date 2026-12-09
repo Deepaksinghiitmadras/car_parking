@@ -1,0 +1,93 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { CreateSpaceDto, SpacesService } from './spaces.service';
+import { JwtAuthGuard, Roles, RolesGuard } from '../auth/auth.guard';
+import { ParkingType, VehicleType } from '@parkingspot/shared';
+
+@Controller('spaces')
+export class SpacesController {
+  constructor(private readonly spacesService: SpacesService) {}
+
+  @Get('search')
+  search(
+    @Query('q') q?: string,
+    @Query('lat') lat?: string,
+    @Query('lng') lng?: string,
+    @Query('radiusKm') radiusKm?: string,
+    @Query('startAt') startAt?: string,
+    @Query('endAt') endAt?: string,
+    @Query('vehicleType') vehicleType?: VehicleType,
+    @Query('parkingType') parkingType?: ParkingType,
+  ) {
+    return this.spacesService.searchSpaces({
+      q,
+      lat: lat ? Number(lat) : undefined,
+      lng: lng ? Number(lng) : undefined,
+      radiusKm: radiusKm ? Number(radiusKm) : undefined,
+      startAt,
+      endAt,
+      vehicleType,
+      parkingType,
+    });
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN')
+  @Get('owner/my-spaces')
+  getMySpaces(@Req() req: { user: { sub: string } }) {
+    return this.spacesService.getOwnerSpaces(req.user.sub);
+  }
+
+  @Get(':id')
+  getById(@Param('id') id: string) {
+    return this.spacesService.getSpaceById(id);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN')
+  @Post()
+  create(@Req() req: { user: { sub: string } }, @Body() dto: CreateSpaceDto) {
+    return this.spacesService.createSpace(req.user.sub, dto);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN')
+  @Post(':id/availability')
+  addAvailability(
+    @Req() req: { user: { sub: string } },
+    @Param('id') id: string,
+    @Body() body: { startAt: string; endAt: string },
+  ) {
+    return this.spacesService.addAvailabilityWindow(
+      req.user.sub,
+      id,
+      body.startAt,
+      body.endAt,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN')
+  @Post(':id/block-out')
+  addBlockOut(
+    @Req() req: { user: { sub: string } },
+    @Param('id') id: string,
+    @Body() body: { startAt: string; endAt: string; reason?: string },
+  ) {
+    return this.spacesService.addBlockOut(
+      req.user.sub,
+      id,
+      body.startAt,
+      body.endAt,
+      body.reason,
+    );
+  }
+}
