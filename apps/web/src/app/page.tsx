@@ -31,6 +31,7 @@ interface SpaceResult {
   lat: number;
   lng: number;
   visitor_rules: string | null;
+  primary_photo_url?: string | null;
 }
 
 export default function HomePage() {
@@ -50,6 +51,7 @@ export default function HomePage() {
   const [selectedSpace, setSelectedSpace] = useState<SpaceResult | null>(null);
   const [quote, setQuote] = useState<PriceBreakdown | null>(null);
   const [vehicleReg, setVehicleReg] = useState('DL 01 AB 1234');
+  const [savedVehicles, setSavedVehicles] = useState<{ id: string; registration_number: string; vehicle_type: VehicleType }[]>([]);
   const [bookingStep, setBookingStep] = useState<'QUOTE' | 'PAYMENT' | 'CONFIRMED'>('QUOTE');
   const [confirmedBooking, setConfirmedBooking] = useState<{
     id: string;
@@ -109,6 +111,14 @@ export default function HomePage() {
         `/bookings/quote?spaceId=${space.id}&startAt=${encodeURIComponent(startAt)}&endAt=${encodeURIComponent(endAt)}`,
       );
       setQuote(q);
+      if (getStoredUser()) {
+        apiFetch<{ id: string; registration_number: string; vehicle_type: VehicleType }[]>('/vehicles')
+          .then((list) => {
+            setSavedVehicles(list);
+            if (list.length > 0) setVehicleReg(list[0].registration_number);
+          })
+          .catch(() => undefined);
+      }
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Could not fetch quote');
     }
@@ -389,6 +399,13 @@ export default function HomePage() {
                   className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm hover:shadow-md transition"
                 >
                   <div>
+                    {space.primary_photo_url && (
+                      <img
+                        src={space.primary_photo_url}
+                        alt={space.title}
+                        className="mb-3 h-40 w-full rounded-xl object-cover border border-slate-100"
+                      />
+                    )}
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
@@ -493,6 +510,24 @@ export default function HomePage() {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Vehicle Registration Number
                   </label>
+                  {savedVehicles.length > 0 && (
+                    <div className="mb-2 flex flex-wrap gap-1.5">
+                      {savedVehicles.map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => setVehicleReg(v.registration_number)}
+                          className={`rounded-md border px-2 py-1 text-[11px] font-mono font-semibold ${
+                            vehicleReg === v.registration_number
+                              ? 'border-blue-600 bg-blue-50 text-blue-700'
+                              : 'border-slate-200 bg-slate-50 text-slate-700'
+                          }`}
+                        >
+                          {v.registration_number}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <input
                     value={vehicleReg}
                     onChange={(e) => setVehicleReg(e.target.value)}

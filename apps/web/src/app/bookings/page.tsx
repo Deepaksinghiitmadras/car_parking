@@ -2,9 +2,19 @@
 
 import React, { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { MapPin, Calendar } from 'lucide-react';
+import { MapPin, Calendar, Car, Trash2, Plus } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { apiFetch, AuthUser } from '@/lib/api';
+import type { VehicleType } from '@parkingspot/shared';
+
+interface SavedVehicle {
+  id: string;
+  registration_number: string;
+  make: string | null;
+  model: string | null;
+  vehicle_type: VehicleType;
+  colour: string | null;
+}
 
 interface CustomerBooking {
   id: string;
@@ -26,15 +36,43 @@ interface CustomerBooking {
 export default function BookingsPage() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [bookings, setBookings] = useState<CustomerBooking[]>([]);
+  const [vehicles, setVehicles] = useState<SavedVehicle[]>([]);
+  const [newVehicle, setNewVehicle] = useState({
+    registrationNumber: '',
+    make: '',
+    model: '',
+    vehicleType: 'HATCHBACK' as VehicleType,
+    colour: '',
+  });
   const [error, setError] = useState('');
 
   async function loadBookings() {
     try {
-      const data = await apiFetch<CustomerBooking[]>('/bookings/my');
+      const [data, veh] = await Promise.all([
+        apiFetch<CustomerBooking[]>('/bookings/my'),
+        apiFetch<SavedVehicle[]>('/vehicles'),
+      ]);
       setBookings(data);
+      setVehicles(veh);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Sign in to view your bookings');
     }
+  }
+
+  async function handleAddVehicle(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newVehicle.registrationNumber.trim()) return;
+    await apiFetch('/vehicles', {
+      method: 'POST',
+      body: JSON.stringify(newVehicle),
+    });
+    setNewVehicle({ registrationNumber: '', make: '', model: '', vehicleType: 'HATCHBACK', colour: '' });
+    loadBookings();
+  }
+
+  async function handleDeleteVehicle(id: string) {
+    await apiFetch(`/vehicles/${id}`, { method: 'DELETE' });
+    loadBookings();
   }
 
   useEffect(() => {
@@ -61,7 +99,74 @@ export default function BookingsPage() {
             Please sign in (top-right) to view your upcoming and past parking reservations.
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-8">
+            {/* Saved Vehicles Section */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 mb-3">
+                <Car className="h-4 w-4 text-blue-600" /> My Saved Vehicles ({vehicles.length})
+              </h2>
+              <form onSubmit={handleAddVehicle} className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4">
+                <input
+                  required
+                  placeholder="Plate (DL 01 AB 1234)"
+                  value={newVehicle.registrationNumber}
+                  onChange={(e) => setNewVehicle({ ...newVehicle, registrationNumber: e.target.value })}
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs uppercase"
+                />
+                <input
+                  placeholder="Make (Maruti)"
+                  value={newVehicle.make}
+                  onChange={(e) => setNewVehicle({ ...newVehicle, make: e.target.value })}
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+                <input
+                  placeholder="Model (Swift)"
+                  value={newVehicle.model}
+                  onChange={(e) => setNewVehicle({ ...newVehicle, model: e.target.value })}
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+                <select
+                  value={newVehicle.vehicleType}
+                  onChange={(e) => setNewVehicle({ ...newVehicle, vehicleType: e.target.value as VehicleType })}
+                  className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
+                >
+                  <option value="HATCHBACK">Hatchback</option>
+                  <option value="SEDAN">Sedan</option>
+                  <option value="SUV">SUV</option>
+                  <option value="TWO_WHEELER">2-Wheeler</option>
+                </select>
+                <button
+                  type="submit"
+                  className="flex items-center justify-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Vehicle
+                </button>
+              </form>
+              {vehicles.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {vehicles.map((v) => (
+                    <div
+                      key={v.id}
+                      className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs"
+                    >
+                      <span className="font-mono font-bold text-slate-800">{v.registration_number}</span>
+                      <span className="text-slate-500">
+                        {v.make} {v.model} ({v.vehicle_type})
+                      </span>
+                      <button
+                        onClick={() => handleDeleteVehicle(v.id)}
+                        className="text-slate-400 hover:text-red-600"
+                        title="Remove vehicle"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <div className="space-y-4">
             {error && <p className="text-sm text-red-600">{error}</p>}
             {bookings.length === 0 ? (
               <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-500">
@@ -129,6 +234,7 @@ export default function BookingsPage() {
                 </div>
               ))
             )}
+            </div>
           </div>
         )}
       </main>

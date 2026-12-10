@@ -76,6 +76,28 @@ export class SpacesController {
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN')
+  @Post(':id/photos')
+  addPhoto(
+    @Req() req: { user: { sub: string } },
+    @Param('id') id: string,
+    @Body()
+    body: {
+      storageUrl: string;
+      photoType?: 'BAY' | 'ENTRY' | 'EXIT' | 'SURROUNDINGS';
+      isPrimary?: boolean;
+    },
+  ) {
+    return this.spacesService.addPhoto(
+      req.user.sub,
+      id,
+      body.storageUrl,
+      body.photoType,
+      body.isPrimary,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN')
   @Post(':id/block-out')
   addBlockOut(
     @Req() req: { user: { sub: string } },

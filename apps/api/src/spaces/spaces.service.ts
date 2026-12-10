@@ -149,6 +149,12 @@ export class SpacesService {
         p.lat,
         p.lng,
         p.visitor_rules,
+        (
+          SELECT storage_url FROM parking_photos ph
+          WHERE ph.space_id = ps.id
+          ORDER BY ph.is_primary DESC, ph.created_at ASC
+          LIMIT 1
+        ) AS primary_photo_url,
         ${distanceSelect}
       FROM parking_spaces ps
       JOIN properties p ON p.id = ps.property_id
@@ -193,11 +199,16 @@ export class SpacesService {
       `SELECT id, start_at, end_at, reason FROM availability_blocks WHERE space_id = $1 AND end_at > NOW() ORDER BY start_at ASC`,
       [id],
     );
+    const photos = await this.db.query(
+      `SELECT id, storage_url, photo_type, is_primary FROM parking_photos WHERE space_id = $1 ORDER BY is_primary DESC, created_at ASC`,
+      [id],
+    );
 
     return {
       ...res.rows[0],
       availabilityWindows: windows.rows,
       availabilityBlocks: blocks.rows,
+      photos: photos.rows,
     };
   }
 
@@ -298,6 +309,27 @@ export class SpacesService {
     const res = await this.db.query(
       `INSERT INTO availability_blocks (space_id, start_at, end_at, reason) VALUES ($1, $2, $3, $4) RETURNING *`,
       [spaceId, startAt, endAt, reason || 'Owner personal use'],
+    );
+    return res.rows[0];
+  }
+
+  async addPhoto(
+    ownerId: string,
+    spaceId: string,
+    storageUrl: string,
+    photoType: 'BAY' | 'ENTRY' | 'EXIT' | 'SURROUNDINGS' = 'BAY',
+    isPrimary = false,
+  ) {
+    await this.assertOwnership(ownerId, spaceId);
+    if (isPrimary) {
+      await this.db.query(`UPDATE parking_photos SET is_primary = FALSE WHERE space_id = $1`, [
+        spaceId,
+      ]);
+    }
+    const res = await this.db.query(
+      `INSERT INTO parking_photos (space_id, storage_url, photo_type, is_primary)
+       VALUES ($1, $2, $3, $4) RETURNING *`,
+      [spaceId, storageUrl.trim(), photoType, isPrimary],
     );
     return res.rows[0];
   }
