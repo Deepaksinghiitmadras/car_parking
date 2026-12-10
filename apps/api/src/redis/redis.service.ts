@@ -11,8 +11,9 @@ export class RedisService implements OnModuleDestroy {
     const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
     try {
       this.client = new Redis(redisUrl, {
-        maxRetriesPerRequest: 1,
+        maxRetriesPerRequest: 2,
         lazyConnect: true,
+        ...(redisUrl.startsWith('rediss://') ? { tls: { rejectUnauthorized: false } } : {}),
       });
       this.client.on('error', (err) => {
         this.logger.warn(`Redis unavailable (${err.message}); using in-memory lock fallback`);
