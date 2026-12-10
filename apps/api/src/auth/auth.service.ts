@@ -22,7 +22,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
   ) {}
 
-  async requestOtp(mobile: string) {
+  async requestOtp(mobile: string, email?: string) {
     const normalized = mobile.trim();
     const provider = process.env.OTP_PROVIDER || 'mock';
     const otp =
@@ -31,6 +31,24 @@ export class AuthService {
         : Math.floor(100000 + Math.random() * 900000).toString();
 
     await this.redis.setValue(`otp:${normalized}`, otp, 300);
+
+    if (provider === 'resend' && process.env.RESEND_API_KEY && email) {
+      await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: 'Parking Spot <onboarding@resend.dev>',
+          to: [email.trim()],
+          subject: 'Your Parking Spot Verification OTP',
+          html: `<p>Your Parking Spot OTP is <strong>${otp}</strong>. Valid for 5 minutes.</p>`,
+        }),
+      });
+      this.logger.log(`OTP dispatched via Resend to ${email}`);
+      return { message: 'OTP sent to email', provider: 'resend' };
+    }
 
     if (provider === 'mock') {
       this.logger.log(`[DEV MOCK OTP] Mobile: ${normalized} -> OTP: ${otp}`);
@@ -41,7 +59,6 @@ export class AuthService {
       };
     }
 
-    // Future: Resend Email OTP or Firebase Phone Auth hook
     this.logger.log(`OTP dispatched via ${provider} for ${normalized}`);
     return { message: 'OTP sent', provider };
   }

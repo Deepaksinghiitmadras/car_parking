@@ -8,8 +8,8 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('request-otp')
-  requestOtp(@Body() body: { mobile: string }) {
-    return this.authService.requestOtp(body.mobile);
+  requestOtp(@Body() body: { mobile: string; email?: string }) {
+    return this.authService.requestOtp(body.mobile, body.email);
   }
 
   @Post('verify-otp')

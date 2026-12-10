@@ -57,6 +57,17 @@ interface AdminPayoutRow {
   pending_inr: number;
 }
 
+interface AdminTicket {
+  id: string;
+  booking_code: string | null;
+  user_name: string;
+  user_mobile: string;
+  category: string;
+  description: string;
+  status: string;
+  resolution: string | null;
+}
+
 interface AdminStats {
   spacesByStatus: { status: string; count: string }[];
   bookingsByStatus: { status: string; count: string }[];
@@ -65,28 +76,31 @@ interface AdminStats {
 
 export default function AdminPage() {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [tab, setTab] = useState<'SPACES' | 'BOOKINGS' | 'PAYOUTS' | 'AUDIT'>('SPACES');
+  const [tab, setTab] = useState<'SPACES' | 'BOOKINGS' | 'PAYOUTS' | 'SUPPORT' | 'AUDIT'>('SPACES');
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [spaces, setSpaces] = useState<AdminSpace[]>([]);
   const [bookings, setBookings] = useState<AdminBooking[]>([]);
   const [payouts, setPayouts] = useState<AdminPayoutRow[]>([]);
+  const [tickets, setTickets] = useState<AdminTicket[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [rateOverrides, setRateOverrides] = useState<Record<string, number>>({});
   const [message, setMessage] = useState('');
 
   async function loadAdmin() {
     try {
-      const [st, sp, bk, py, al] = await Promise.all([
+      const [st, sp, bk, py, tx, al] = await Promise.all([
         apiFetch<AdminStats>('/admin/stats'),
         apiFetch<AdminSpace[]>('/admin/spaces'),
         apiFetch<AdminBooking[]>('/admin/bookings'),
         apiFetch<AdminPayoutRow[]>('/admin/payouts'),
+        apiFetch<AdminTicket[]>('/support/admin'),
         apiFetch<AuditLog[]>('/admin/audit-logs'),
       ]);
       setStats(st);
       setSpaces(sp);
       setBookings(bk);
       setPayouts(py);
+      setTickets(tx);
       setAuditLogs(al);
     } catch (e: unknown) {
       setMessage(e instanceof Error ? e.message : 'Admin access required');
@@ -132,6 +146,15 @@ export default function AdminPage() {
     loadAdmin();
   }
 
+  async function handleResolveTicket(id: string) {
+    await apiFetch(`/support/${id}/resolve`, {
+      method: 'PATCH',
+      body: JSON.stringify({ resolution: 'Resolved by Admin Operations' }),
+    });
+    setMessage('Support ticket marked as RESOLVED');
+    loadAdmin();
+  }
+
   return (
     <div className="min-h-screen bg-slate-50">
       <Navbar onAuthChange={setUser} />
@@ -172,7 +195,7 @@ export default function AdminPage() {
             )}
 
             <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
-              {(['SPACES', 'BOOKINGS', 'PAYOUTS', 'AUDIT'] as const).map((t) => (
+              {(['SPACES', 'BOOKINGS', 'PAYOUTS', 'SUPPORT', 'AUDIT'] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
@@ -188,6 +211,8 @@ export default function AdminPage() {
                     ? `Bookings & Payments (${bookings.length})`
                     : t === 'PAYOUTS'
                     ? `Owner Payouts (${payouts.length})`
+                    : t === 'SUPPORT'
+                    ? `Support (${tickets.length})`
                     : `Audit Logs (${auditLogs.length})`}
                 </button>
               ))}
@@ -334,6 +359,44 @@ export default function AdminPage() {
                             className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
                           >
                             Settle ₹{p.pending_inr}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {tab === 'SUPPORT' && (
+              <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">User / Booking</th>
+                      <th className="px-4 py-3">Category</th>
+                      <th className="px-4 py-3">Description</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {tickets.map((t) => (
+                      <tr key={t.id}>
+                        <td className="px-4 py-3 text-xs">
+                          <strong>{t.user_name}</strong> ({t.user_mobile})
+                          <div className="font-mono text-slate-500">{t.booking_code || 'General'}</div>
+                        </td>
+                        <td className="px-4 py-3 text-xs font-semibold">{t.category}</td>
+                        <td className="px-4 py-3 text-xs text-slate-700">{t.description}</td>
+                        <td className="px-4 py-3 text-xs font-semibold">{t.status}</td>
+                        <td className="px-4 py-3">
+                          <button
+                            disabled={t.status === 'RESOLVED'}
+                            onClick={() => handleResolveTicket(t.id)}
+                            className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+                          >
+                            Resolve
                           </button>
                         </td>
                       </tr>

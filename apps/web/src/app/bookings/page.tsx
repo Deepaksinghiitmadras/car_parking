@@ -33,10 +33,24 @@ interface CustomerBooking {
   access_instructions: string | null;
 }
 
+interface SupportTicket {
+  id: string;
+  booking_code: string | null;
+  category: string;
+  description: string;
+  status: string;
+  resolution: string | null;
+  created_at: string;
+}
+
 export default function BookingsPage() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [bookings, setBookings] = useState<CustomerBooking[]>([]);
   const [vehicles, setVehicles] = useState<SavedVehicle[]>([]);
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [supportBookingId, setSupportBookingId] = useState<string | null>(null);
+  const [ticketCategory, setTicketCategory] = useState('ACCESS_FAILURE');
+  const [ticketDesc, setTicketDesc] = useState('');
   const [newVehicle, setNewVehicle] = useState({
     registrationNumber: '',
     make: '',
@@ -51,12 +65,14 @@ export default function BookingsPage() {
 
   async function loadBookings() {
     try {
-      const [data, veh] = await Promise.all([
+      const [data, veh, tix] = await Promise.all([
         apiFetch<CustomerBooking[]>('/bookings/my'),
         apiFetch<SavedVehicle[]>('/vehicles'),
+        apiFetch<SupportTicket[]>('/support/my'),
       ]);
       setBookings(data);
       setVehicles(veh);
+      setTickets(tix);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Sign in to view your bookings');
     }
@@ -105,6 +121,22 @@ export default function BookingsPage() {
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not save review');
     }
+  }
+
+  async function handleSubmitTicket(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ticketDesc.trim()) return;
+    await apiFetch('/support', {
+      method: 'POST',
+      body: JSON.stringify({
+        bookingId: supportBookingId || undefined,
+        category: ticketCategory,
+        description: ticketDesc,
+      }),
+    });
+    setSupportBookingId(null);
+    setTicketDesc('');
+    loadBookings();
   }
 
   return (
@@ -257,14 +289,90 @@ export default function BookingsPage() {
                         ★ Rate Space
                       </button>
                     )}
+                    <button
+                      onClick={() => setSupportBookingId(b.id)}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                    >
+                      Report Issue
+                    </button>
                   </div>
                 </div>
               ))
             )}
             </div>
+
+            {tickets.length > 0 && (
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h2 className="text-base font-bold text-slate-900 mb-3">
+                  My Support Tickets ({tickets.length})
+                </h2>
+                <div className="space-y-2.5">
+                  {tickets.map((t) => (
+                    <div key={t.id} className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs">
+                      <div className="flex justify-between font-semibold">
+                        <span>{t.category} {t.booking_code ? `• ${t.booking_code}` : ''}</span>
+                        <span className={t.status === 'RESOLVED' ? 'text-emerald-700' : 'text-amber-700'}>
+                          {t.status}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-slate-700">{t.description}</p>
+                      {t.resolution && (
+                        <p className="mt-1 text-emerald-700">
+                          <strong>Resolution:</strong> {t.resolution}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
         )}
       </main>
+
+      {supportBookingId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleSubmitTicket}
+            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl space-y-4"
+          >
+            <h3 className="text-base font-bold text-slate-900">Report Booking Issue</h3>
+            <select
+              value={ticketCategory}
+              onChange={(e) => setTicketCategory(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              <option value="ACCESS_FAILURE">Gate / Security Access Issue</option>
+              <option value="REFUND">Payment / Refund Issue</option>
+              <option value="DISPUTE">Space Occupied / Dispute</option>
+              <option value="OTHER">Other</option>
+            </select>
+            <textarea
+              required
+              placeholder="Describe the issue..."
+              value={ticketDesc}
+              onChange={(e) => setTicketDesc(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              rows={3}
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setSupportBookingId(null)}
+                className="flex-1 rounded-lg border border-slate-300 py-2 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="flex-1 rounded-lg bg-blue-600 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                Submit Ticket
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {reviewBookingId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
