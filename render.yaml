@@ -3,7 +3,7 @@ services:
     name: parkingspot-api
     runtime: node
     plan: free
-    buildCommand: corepack enable && pnpm install --frozen-lockfile=false && pnpm --filter @parkingspot/shared build && pnpm --filter @parkingspot/api build
+    buildCommand: pnpm install --no-frozen-lockfile && pnpm --filter @parkingspot/shared build && pnpm --filter @parkingspot/api build
     startCommand: node apps/api/dist/main.js
     envVars:
       - key: NODE_ENV
