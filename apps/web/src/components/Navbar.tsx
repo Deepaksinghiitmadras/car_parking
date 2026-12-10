@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Car, ShieldCheck, Building2, CalendarCheck, LogIn, LogOut } from 'lucide-react';
+import { Car, ShieldCheck, Building2, CalendarCheck, LogIn, LogOut, Bell } from 'lucide-react';
 import { apiFetch, AuthUser, clearAuth, getStoredUser, saveAuth } from '@/lib/api';
 
 export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null) => void }) {
@@ -15,13 +15,33 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
   const [otpSent, setOtpSent] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [notifications, setNotifications] = useState<
+    { id: string; title: string; body: string; is_read: boolean; created_at: string }[]
+  >([]);
+  const [showNotifs, setShowNotifs] = useState(false);
 
   useEffect(() => {
     const u = getStoredUser();
     setUser(u);
     onAuthChange?.(u);
+    if (u) {
+      apiFetch<{ id: string; title: string; body: string; is_read: boolean; created_at: string }[]>(
+        '/notifications',
+      )
+        .then(setNotifications)
+        .catch(() => undefined);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function handleToggleNotifs() {
+    const next = !showNotifs;
+    setShowNotifs(next);
+    if (next && notifications.some((n) => !n.is_read)) {
+      await apiFetch('/notifications/read-all', { method: 'PATCH' }).catch(() => undefined);
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    }
+  }
 
   async function handleRequestOtp() {
     setError('');
@@ -101,7 +121,36 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
             </Link>
 
             {user ? (
-              <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+              <div className="relative flex items-center gap-2 pl-2 border-l border-slate-200">
+                <button
+                  onClick={handleToggleNotifs}
+                  className="relative rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+                  title="Notifications"
+                >
+                  <Bell className="h-4 w-4" />
+                  {notifications.filter((n) => !n.is_read).length > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 h-3.5 w-3.5 rounded-full bg-red-600 text-[9px] font-bold text-white flex items-center justify-center">
+                      {notifications.filter((n) => !n.is_read).length}
+                    </span>
+                  )}
+                </button>
+                {showNotifs && (
+                  <div className="absolute right-0 top-10 z-50 w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
+                    <p className="text-xs font-bold text-slate-800 mb-2">Notifications</p>
+                    {notifications.length === 0 ? (
+                      <p className="text-xs text-slate-500">No notifications yet.</p>
+                    ) : (
+                      <div className="max-h-60 overflow-y-auto space-y-2">
+                        {notifications.map((n) => (
+                          <div key={n.id} className="rounded-lg bg-slate-50 p-2 text-xs">
+                            <p className="font-semibold text-slate-900">{n.title}</p>
+                            <p className="text-slate-600">{n.body}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <span className="hidden md:inline rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
                   {user.name} ({user.role})
                 </span>

@@ -68,6 +68,14 @@ interface AdminTicket {
   resolution: string | null;
 }
 
+interface AdminPromo {
+  id: string;
+  code: string;
+  discount_percent: number;
+  max_discount_inr: number;
+  is_active: boolean;
+}
+
 interface AdminStats {
   spacesByStatus: { status: string; count: string }[];
   bookingsByStatus: { status: string; count: string }[];
@@ -76,11 +84,13 @@ interface AdminStats {
 
 export default function AdminPage() {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [tab, setTab] = useState<'SPACES' | 'BOOKINGS' | 'PAYOUTS' | 'SUPPORT' | 'AUDIT'>('SPACES');
+  const [tab, setTab] = useState<'SPACES' | 'BOOKINGS' | 'PAYOUTS' | 'PROMOS' | 'SUPPORT' | 'AUDIT'>('SPACES');
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [spaces, setSpaces] = useState<AdminSpace[]>([]);
   const [bookings, setBookings] = useState<AdminBooking[]>([]);
   const [payouts, setPayouts] = useState<AdminPayoutRow[]>([]);
+  const [promos, setPromos] = useState<AdminPromo[]>([]);
+  const [newPromo, setNewPromo] = useState({ code: '', discountPercent: 20, maxDiscountInr: 50 });
   const [tickets, setTickets] = useState<AdminTicket[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [rateOverrides, setRateOverrides] = useState<Record<string, number>>({});
@@ -88,11 +98,12 @@ export default function AdminPage() {
 
   async function loadAdmin() {
     try {
-      const [st, sp, bk, py, tx, al] = await Promise.all([
+      const [st, sp, bk, py, pr, tx, al] = await Promise.all([
         apiFetch<AdminStats>('/admin/stats'),
         apiFetch<AdminSpace[]>('/admin/spaces'),
         apiFetch<AdminBooking[]>('/admin/bookings'),
         apiFetch<AdminPayoutRow[]>('/admin/payouts'),
+        apiFetch<AdminPromo[]>('/admin/promos'),
         apiFetch<AdminTicket[]>('/support/admin'),
         apiFetch<AuditLog[]>('/admin/audit-logs'),
       ]);
@@ -100,6 +111,7 @@ export default function AdminPage() {
       setSpaces(sp);
       setBookings(bk);
       setPayouts(py);
+      setPromos(pr);
       setTickets(tx);
       setAuditLogs(al);
     } catch (e: unknown) {
@@ -155,6 +167,18 @@ export default function AdminPage() {
     loadAdmin();
   }
 
+  async function handleCreatePromo(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newPromo.code.trim()) return;
+    await apiFetch('/admin/promos', {
+      method: 'POST',
+      body: JSON.stringify(newPromo),
+    });
+    setNewPromo({ code: '', discountPercent: 20, maxDiscountInr: 50 });
+    setMessage('Promo code saved!');
+    loadAdmin();
+  }
+
   return (
     <div className="min-h-screen bg-slate-50">
       <Navbar onAuthChange={setUser} />
@@ -195,7 +219,7 @@ export default function AdminPage() {
             )}
 
             <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
-              {(['SPACES', 'BOOKINGS', 'PAYOUTS', 'SUPPORT', 'AUDIT'] as const).map((t) => (
+              {(['SPACES', 'BOOKINGS', 'PAYOUTS', 'PROMOS', 'SUPPORT', 'AUDIT'] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
@@ -211,6 +235,8 @@ export default function AdminPage() {
                     ? `Bookings & Payments (${bookings.length})`
                     : t === 'PAYOUTS'
                     ? `Owner Payouts (${payouts.length})`
+                    : t === 'PROMOS'
+                    ? `Promos (${promos.length})`
                     : t === 'SUPPORT'
                     ? `Support (${tickets.length})`
                     : `Audit Logs (${auditLogs.length})`}
@@ -365,6 +391,65 @@ export default function AdminPage() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {tab === 'PROMOS' && (
+              <div className="space-y-4">
+                <form
+                  onSubmit={handleCreatePromo}
+                  className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-4"
+                >
+                  <input
+                    required
+                    placeholder="CODE (e.g. NOIDA25)"
+                    value={newPromo.code}
+                    onChange={(e) => setNewPromo({ ...newPromo, code: e.target.value })}
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs uppercase"
+                  />
+                  <input
+                    type="number"
+                    placeholder="Discount %"
+                    value={newPromo.discountPercent}
+                    onChange={(e) => setNewPromo({ ...newPromo, discountPercent: Number(e.target.value) })}
+                    className="w-28 rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                  />
+                  <input
+                    type="number"
+                    placeholder="Max ₹"
+                    value={newPromo.maxDiscountInr}
+                    onChange={(e) => setNewPromo({ ...newPromo, maxDiscountInr: Number(e.target.value) })}
+                    className="w-28 rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                  >
+                    Save Promo
+                  </button>
+                </form>
+                <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">Code</th>
+                        <th className="px-4 py-3">Discount</th>
+                        <th className="px-4 py-3">Max Cap</th>
+                        <th className="px-4 py-3">Active</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {promos.map((p) => (
+                        <tr key={p.id}>
+                          <td className="px-4 py-3 font-mono font-bold text-xs">{p.code}</td>
+                          <td className="px-4 py-3 text-xs">{p.discount_percent}%</td>
+                          <td className="px-4 py-3 text-xs">₹{p.max_discount_inr}</td>
+                          <td className="px-4 py-3 text-xs">{p.is_active ? 'Active' : 'Inactive'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 

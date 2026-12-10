@@ -21,8 +21,9 @@ export class BookingsController {
     @Query('spaceId') spaceId: string,
     @Query('startAt') startAt: string,
     @Query('endAt') endAt: string,
+    @Query('promoCode') promoCode?: string,
   ) {
-    return this.bookingsService.quote(spaceId, startAt, endAt);
+    return this.bookingsService.quote(spaceId, startAt, endAt, promoCode);
   }
 
   @UseGuards(JwtAuthGuard)

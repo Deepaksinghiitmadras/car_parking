@@ -52,6 +52,7 @@ export default function HomePage() {
   const [viewMode, setViewMode] = useState<'BOTH' | 'LIST' | 'MAP'>('BOTH');
   const [selectedSpace, setSelectedSpace] = useState<SpaceResult | null>(null);
   const [quote, setQuote] = useState<PriceBreakdown | null>(null);
+  const [promoCode, setPromoCode] = useState('');
   const [vehicleReg, setVehicleReg] = useState('DL 01 AB 1234');
   const [savedVehicles, setSavedVehicles] = useState<{ id: string; registration_number: string; vehicle_type: VehicleType }[]>([]);
   const [bookingStep, setBookingStep] = useState<'QUOTE' | 'PAYMENT' | 'CONFIRMED'>('QUOTE');
@@ -110,7 +111,7 @@ export default function HomePage() {
     try {
       const { startAt, endAt } = computeWindow();
       const q = await apiFetch<PriceBreakdown>(
-        `/bookings/quote?spaceId=${space.id}&startAt=${encodeURIComponent(startAt)}&endAt=${encodeURIComponent(endAt)}`,
+        `/bookings/quote?spaceId=${space.id}&startAt=${encodeURIComponent(startAt)}&endAt=${encodeURIComponent(endAt)}${promoCode ? `&promoCode=${encodeURIComponent(promoCode)}` : ''}`,
       );
       setQuote(q);
       if (getStoredUser()) {
@@ -148,6 +149,7 @@ export default function HomePage() {
           endAt,
           vehicleRegistration: vehicleReg,
           vehicleType,
+          promoCode: promoCode.trim() || undefined,
         }),
       });
       setHoldData(res);
@@ -507,10 +509,32 @@ export default function HomePage() {
                     <span className="text-slate-600">GST (18% on platform fee)</span>
                     <span className="font-medium">₹{quote.gstInr}</span>
                   </div>
+                  {quote.discountInr && quote.discountInr > 0 ? (
+                    <div className="flex justify-between text-emerald-700">
+                      <span>Promo Discount ({promoCode.toUpperCase()})</span>
+                      <span className="font-semibold">-₹{quote.discountInr}</span>
+                    </div>
+                  ) : null}
                   <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold text-slate-900">
                     <span>Total Payable</span>
                     <span>₹{quote.totalInr}</span>
                   </div>
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    value={promoCode}
+                    onChange={(e) => setPromoCode(e.target.value)}
+                    placeholder="Promo code (try FIRST50)"
+                    className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs uppercase"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => selectedSpace && openReserveModal(selectedSpace)}
+                    className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+                  >
+                    Apply
+                  </button>
                 </div>
 
                 <div>

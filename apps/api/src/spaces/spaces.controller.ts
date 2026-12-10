@@ -99,6 +99,13 @@ export class SpacesController {
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN')
+  @Post('upload-url')
+  getUploadUrl(@Body() body: { filename: string; contentType: string }) {
+    return this.spacesService.getUploadUrl(body.filename, body.contentType);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN')
   @Patch(':id/pause')
   togglePause(
     @Req() req: { user: { sub: string } },

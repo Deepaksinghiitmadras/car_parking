@@ -28,6 +28,7 @@ export interface PriceBreakdown {
   parkingChargeInr: number;
   platformFeeInr: number;
   gstInr: number;
+  discountInr?: number;
   totalInr: number;
   ownerShareInr: number;
   commissionPercent: number;

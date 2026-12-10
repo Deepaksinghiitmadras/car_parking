@@ -156,6 +156,38 @@ export default function OwnerPage() {
     setManagingSpace(null);
   }
 
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !managingSpace) return;
+    try {
+      const res = await apiFetch<{
+        configured: boolean;
+        uploadUrl: string | null;
+        publicUrl: string | null;
+      }>('/spaces/upload-url', {
+        method: 'POST',
+        body: JSON.stringify({ filename: file.name, contentType: file.type || 'image/jpeg' }),
+      });
+      if (!res.configured || !res.uploadUrl || !res.publicUrl) {
+        setMessage('Cloudflare R2 not configured yet — paste an image URL below instead.');
+        return;
+      }
+      await fetch(res.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': file.type || 'image/jpeg' },
+        body: file,
+      });
+      await apiFetch(`/spaces/${managingSpace.id}/photos`, {
+        method: 'POST',
+        body: JSON.stringify({ storageUrl: res.publicUrl, photoType: 'BAY', isPrimary: true }),
+      });
+      setMessage('Photo uploaded to Cloudflare R2 and saved!');
+      setManagingSpace(null);
+    } catch (err: unknown) {
+      setMessage(err instanceof Error ? err.message : 'Upload failed');
+    }
+  }
+
   async function quickAddAvailability(spaceId: string) {
     const start = new Date();
     const end = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -477,9 +509,15 @@ export default function OwnerPage() {
             <form onSubmit={handleAddPhoto} className="space-y-2.5">
               <h4 className="text-xs font-bold uppercase text-slate-600">Add Primary Bay Photo</h4>
               <input
+                type="file"
+                accept="image/*"
+                onChange={handleFileUpload}
+                className="block w-full text-xs text-slate-600 file:mr-2 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-blue-700"
+              />
+              <input
                 required
                 type="url"
-                placeholder="https://... (Image URL)"
+                placeholder="Or paste image URL (https://...)"
                 value={photoUrl}
                 onChange={(e) => setPhotoUrl(e.target.value)}
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"

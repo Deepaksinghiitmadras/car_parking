@@ -14,6 +14,7 @@ import { VehiclesController } from './vehicles/vehicles.controller';
 import { VehiclesService } from './vehicles/vehicles.service';
 import { SupportController } from './support/support.controller';
 import { SupportService } from './support/support.service';
+import { NotificationsController } from './notifications/notifications.controller';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { SupportService } from './support/support.service';
     AdminController,
     VehiclesController,
     SupportController,
+    NotificationsController,
   ],
   providers: [
     DatabaseService,

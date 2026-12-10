@@ -57,4 +57,16 @@ export class AdminController {
   ) {
     return this.adminService.settleOwnerPayout(req.user.sub, body.ownerId, body.amountInr);
   }
+
+  @Get('promos')
+  listPromos() {
+    return this.adminService.listPromos();
+  }
+
+  @Post('promos')
+  createPromo(
+    @Body() body: { code: string; discountPercent: number; maxDiscountInr: number },
+  ) {
+    return this.adminService.createPromo(body);
+  }
 }

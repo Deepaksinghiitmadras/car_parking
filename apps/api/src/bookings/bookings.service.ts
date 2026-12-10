@@ -18,6 +18,7 @@ export interface CreateHoldDto {
   endAt: string;
   vehicleRegistration: string;
   vehicleType: VehicleType;
+  promoCode?: string;
   idempotencyKey?: string;
 }
 
@@ -38,7 +39,7 @@ export class BookingsService {
     }
   }
 
-  async quote(spaceId: string, startAt: string, endAt: string): Promise<PriceBreakdown> {
+  async quote(spaceId: string, startAt: string, endAt: string, promoCode?: string): Promise<PriceBreakdown> {
     const start = new Date(startAt);
     const end = new Date(endAt);
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
@@ -61,13 +62,31 @@ export class BookingsService {
     const parkingChargeInr = hours * hourly_rate_inr;
     const platformFeeInr = Math.round((parkingChargeInr * commission_percent) / 100);
     const gstInr = Math.round(platformFeeInr * 0.18);
-    const totalInr = parkingChargeInr + gstInr;
+
+    let discountInr = 0;
+    if (promoCode && promoCode.trim()) {
+      const promoRes = await this.db.query<{
+        discount_percent: number;
+        max_discount_inr: number;
+      }>(
+        `SELECT discount_percent, max_discount_inr FROM promo_codes
+         WHERE code = $1 AND is_active = TRUE AND (expires_at IS NULL OR expires_at > NOW())`,
+        [promoCode.trim().toUpperCase()],
+      );
+      if (promoRes.rows.length > 0) {
+        const rawDiscount = Math.round((parkingChargeInr * promoRes.rows[0].discount_percent) / 100);
+        discountInr = Math.min(rawDiscount, promoRes.rows[0].max_discount_inr);
+      }
+    }
+
+    const totalInr = Math.max(1, parkingChargeInr + gstInr - discountInr);
     const ownerShareInr = parkingChargeInr - platformFeeInr;
 
     return {
       parkingChargeInr,
       platformFeeInr,
       gstInr,
+      discountInr,
       totalInr,
       ownerShareInr,
       commissionPercent: commission_percent,
@@ -146,7 +165,7 @@ export class BookingsService {
       throw new ConflictException('Another driver is currently checking out this slot');
     }
 
-    const pricing = await this.quote(dto.spaceId, dto.startAt, dto.endAt);
+    const pricing = await this.quote(dto.spaceId, dto.startAt, dto.endAt, dto.promoCode);
     const bookingCode = `PS-BKG-${Math.floor(100000 + Math.random() * 900000)}`;
 
     try {
@@ -344,13 +363,42 @@ export class BookingsService {
       const bookingId = payRes.rows[0].booking_id;
       const qrToken = `PS-QR-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
 
-      const bRes = await client.query(
+      const bRes = await client.query<{
+        id: string;
+        booking_code: string;
+        customer_id: string;
+        space_id: string;
+        qr_token: string;
+      }>(
         `UPDATE bookings SET status = 'CONFIRMED', qr_token = $2, hold_expires_at = NULL, updated_at = NOW()
          WHERE id = $1 RETURNING *`,
         [bookingId, qrToken],
       );
-      this.logger.log(`Booking ${bRes.rows[0].booking_code} CONFIRMED via Razorpay ${paymentId}`);
-      return bRes.rows[0];
+      const b = bRes.rows[0];
+      await client.query(
+        `INSERT INTO notifications (user_id, title, body) VALUES ($1, $2, $3)`,
+        [
+          b.customer_id,
+          `Booking ${b.booking_code} Confirmed`,
+          `Your QR pass ${qrToken} is ready. Show it at the society gate.`,
+        ],
+      );
+      const ownerRes = await client.query<{ owner_id: string; title: string }>(
+        `SELECT owner_id, title FROM parking_spaces WHERE id = $1`,
+        [b.space_id],
+      );
+      if (ownerRes.rows.length > 0) {
+        await client.query(
+          `INSERT INTO notifications (user_id, title, body) VALUES ($1, $2, $3)`,
+          [
+            ownerRes.rows[0].owner_id,
+            `New Reservation ${b.booking_code}`,
+            `Your space "${ownerRes.rows[0].title}" has a confirmed booking.`,
+          ],
+        );
+      }
+      this.logger.log(`Booking ${b.booking_code} CONFIRMED via Razorpay ${paymentId}`);
+      return b;
     });
   }
 

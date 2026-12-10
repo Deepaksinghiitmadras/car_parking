@@ -166,4 +166,26 @@ export class AdminService {
     );
     return res.rows[0];
   }
+
+  async listPromos() {
+    const res = await this.db.query(
+      `SELECT * FROM promo_codes ORDER BY created_at DESC`,
+    );
+    return res.rows;
+  }
+
+  async createPromo(body: {
+    code: string;
+    discountPercent: number;
+    maxDiscountInr: number;
+  }) {
+    const res = await this.db.query(
+      `INSERT INTO promo_codes (code, discount_percent, max_discount_inr)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (code) DO UPDATE SET discount_percent = $2, max_discount_inr = $3, is_active = TRUE
+       RETURNING *`,
+      [body.code.trim().toUpperCase(), body.discountPercent, body.maxDiscountInr],
+    );
+    return res.rows[0];
+  }
 }

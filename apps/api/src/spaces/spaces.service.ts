@@ -4,6 +4,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { DatabaseService } from '../db/database.service';
 import { ParkingType, VehicleType } from '@parkingspot/shared';
 
@@ -354,6 +356,37 @@ export class SpacesService {
       throw new BadRequestException('Only APPROVED or PAUSED spaces can be toggled');
     }
     return res.rows[0];
+  }
+
+  async getUploadUrl(filename: string, contentType: string) {
+    const accountId = process.env.R2_ACCOUNT_ID;
+    const accessKeyId = process.env.R2_ACCESS_KEY_ID;
+    const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
+    const bucket = process.env.R2_BUCKET_NAME || 'parkingspot-media';
+
+    if (!accountId || !accessKeyId || !secretAccessKey) {
+      return { configured: false, uploadUrl: null, publicUrl: null };
+    }
+
+    const s3 = new S3Client({
+      region: 'auto',
+      endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+      credentials: { accessKeyId, secretAccessKey },
+    });
+
+    const key = `uploads/${Date.now()}-${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const command = new PutObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      ContentType: contentType,
+    });
+    const uploadUrl = await getSignedUrl(s3, command, { expiresIn: 300 });
+    const publicBase = process.env.R2_PUBLIC_URL || `https://${bucket}.${accountId}.r2.dev`;
+    return {
+      configured: true,
+      uploadUrl,
+      publicUrl: `${publicBase}/${key}`,
+    };
   }
 
   private async assertOwnership(ownerId: string, spaceId: string) {
