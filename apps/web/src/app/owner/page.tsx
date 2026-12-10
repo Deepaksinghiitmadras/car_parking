@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Plus, CalendarPlus, Ban, ImagePlus } from 'lucide-react';
+import { Plus, CalendarPlus, Ban, ImagePlus, LocateFixed } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { apiFetch, AuthUser } from '@/lib/api';
 
@@ -62,6 +62,9 @@ export default function OwnerPage() {
     dimensions: '15ft x 8ft',
     accessInstructions: '',
     permissionDocUrl: '',
+    primaryPhotoUrl: '',
+    supportedVehicles: ['HATCHBACK', 'SEDAN', 'SUV'] as string[],
+    facilities: ['CCTV', 'SECURITY_DESK'] as string[],
   });
 
   async function loadOwnerData() {
@@ -91,6 +94,48 @@ export default function OwnerPage() {
     }
   }, [user]);
 
+  async function handleFormPhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const res = await apiFetch<{
+        configured: boolean;
+        uploadUrl: string | null;
+        publicUrl: string | null;
+      }>('/spaces/upload-url', {
+        method: 'POST',
+        body: JSON.stringify({ filename: file.name, contentType: file.type || 'image/jpeg' }),
+      });
+
+      let finalUrl: string;
+      if (res.configured && res.uploadUrl && res.publicUrl) {
+        await fetch(res.uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': file.type || 'image/jpeg' },
+          body: file,
+        });
+        finalUrl = res.publicUrl;
+      } else {
+        finalUrl = await compressImageToDataUrl(file);
+      }
+      setForm((prev) => ({ ...prev, primaryPhotoUrl: finalUrl }));
+    } catch (err: unknown) {
+      setMessage(err instanceof Error ? err.message : 'Photo upload failed');
+    }
+  }
+
+  function handleDetectOwnerLocation() {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition((pos) => {
+      setForm((prev) => ({
+        ...prev,
+        lat: Number(pos.coords.latitude.toFixed(6)),
+        lng: Number(pos.coords.longitude.toFixed(6)),
+      }));
+      setMessage('Detected current GPS coordinates for your parking space.');
+    });
+  }
+
   async function handleCreateSpace(e: React.FormEvent) {
     e.preventDefault();
     setMessage('');
@@ -99,8 +144,6 @@ export default function OwnerPage() {
         method: 'POST',
         body: JSON.stringify({
           ...form,
-          supportedVehicles: ['HATCHBACK', 'SEDAN', 'SUV'],
-          facilities: ['CCTV', 'SECURITY_DESK'],
           submitForReview: true,
         }),
       });
@@ -347,11 +390,27 @@ export default function OwnerPage() {
                 />
                 <input
                   required
-                  placeholder="Locality"
+                  placeholder="Locality (e.g. Sector 62)"
                   value={form.locality}
                   onChange={(e) => setForm({ ...form, locality: e.target.value })}
                   className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    required
+                    placeholder="City"
+                    value={form.city}
+                    onChange={(e) => setForm({ ...form, city: e.target.value })}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    required
+                    placeholder="PIN Code"
+                    value={form.pinCode}
+                    onChange={(e) => setForm({ ...form, pinCode: e.target.value })}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
                 <select
                   value={form.parkingType}
                   onChange={(e) => setForm({ ...form, parkingType: e.target.value })}
@@ -362,6 +421,79 @@ export default function OwnerPage() {
                   <option value="STILT">Stilt</option>
                   <option value="OPEN">Open</option>
                 </select>
+                <div className="flex gap-2 items-center">
+                  <input
+                    placeholder="Dimensions (e.g. 15ft x 8ft)"
+                    value={form.dimensions}
+                    onChange={(e) => setForm({ ...form, dimensions: e.target.value })}
+                    className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleDetectOwnerLocation}
+                    className="flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 shrink-0"
+                  >
+                    <LocateFixed className="h-3.5 w-3.5" /> GPS ({form.lat.toFixed(2)}, {form.lng.toFixed(2)})
+                  </button>
+                </div>
+
+                <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Upload Parking Bay Photo
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleFormPhotoUpload}
+                    className="block w-full text-xs text-slate-600 file:mr-2 file:rounded-lg file:border-0 file:bg-blue-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                  />
+                  {form.primaryPhotoUrl && (
+                    <img
+                      src={form.primaryPhotoUrl}
+                      alt="Bay preview"
+                      className="h-28 w-44 rounded-lg object-cover border border-slate-200"
+                    />
+                  )}
+                </div>
+
+                <div className="sm:col-span-2 flex flex-wrap gap-3 text-xs">
+                  <span className="font-semibold text-slate-700">Vehicles:</span>
+                  {['HATCHBACK', 'SEDAN', 'SUV', 'TWO_WHEELER'].map((v) => (
+                    <label key={v} className="flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.supportedVehicles.includes(v)}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            supportedVehicles: e.target.checked
+                              ? [...form.supportedVehicles, v]
+                              : form.supportedVehicles.filter((x) => x !== v),
+                          })
+                        }
+                      />
+                      {v}
+                    </label>
+                  ))}
+                  <span className="font-semibold text-slate-700 ml-2">Facilities:</span>
+                  {['CCTV', 'COVERED', 'EV_CHARGING', 'SECURITY_DESK'].map((f) => (
+                    <label key={f} className="flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.facilities.includes(f)}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            facilities: e.target.checked
+                              ? [...form.facilities, f]
+                              : form.facilities.filter((x) => x !== f),
+                          })
+                        }
+                      />
+                      {f.replace('_', ' ')}
+                    </label>
+                  ))}
+                </div>
                 <input
                   placeholder="RWA / Society Permission Document URL (optional)"
                   value={form.permissionDocUrl}

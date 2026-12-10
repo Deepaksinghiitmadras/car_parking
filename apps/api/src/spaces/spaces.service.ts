@@ -39,6 +39,7 @@ export interface CreateSpaceDto {
   facilities?: string[];
   accessInstructions?: string;
   permissionDocUrl?: string;
+  primaryPhotoUrl?: string;
   submitForReview?: boolean;
 }
 
@@ -274,6 +275,14 @@ export class SpacesService {
           status,
         ],
       );
+
+      if (dto.primaryPhotoUrl && dto.primaryPhotoUrl.trim()) {
+        await client.query(
+          `INSERT INTO parking_photos (space_id, storage_url, photo_type, is_primary)
+           VALUES ($1, $2, 'BAY', TRUE)`,
+          [spaceRes.rows[0].id, dto.primaryPhotoUrl.trim()],
+        );
+      }
 
       await client.query(
         `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata)
