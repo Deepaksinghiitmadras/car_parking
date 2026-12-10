@@ -41,6 +41,25 @@ export class BookingsController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Post('verify-payment')
+  verifyPayment(
+    @Req() req: { user: { sub: string } },
+    @Body()
+    body: {
+      razorpayOrderId: string;
+      razorpayPaymentId: string;
+      razorpaySignature: string;
+    },
+  ) {
+    return this.bookingsService.verifyRazorpayPayment(req.user.sub, body);
+  }
+
+  @Post('verify-qr')
+  verifyQr(@Body() body: { qrToken: string }) {
+    return this.bookingsService.verifyQrPass(body.qrToken);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Post(':id/dev-confirm')
   confirmDev(@Req() req: { user: { sub: string } }, @Param('id') id: string) {
     return this.bookingsService.confirmDevBooking(req.user.sub, id);

@@ -20,6 +20,32 @@ interface AdminSpace {
   owner_mobile: string;
 }
 
+interface AdminBooking {
+  id: string;
+  booking_code: string;
+  listing_code: string;
+  space_title: string;
+  customer_name: string;
+  customer_mobile: string;
+  status: string;
+  total_inr: number;
+  platform_fee_inr: number;
+  owner_share_inr: number;
+  razorpay_order_id: string | null;
+  razorpay_payment_id: string | null;
+  payment_status: string | null;
+}
+
+interface AuditLog {
+  id: string;
+  actor_name: string | null;
+  actor_role: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  created_at: string;
+}
+
 interface AdminStats {
   spacesByStatus: { status: string; count: string }[];
   bookingsByStatus: { status: string; count: string }[];
@@ -28,18 +54,26 @@ interface AdminStats {
 
 export default function AdminPage() {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [tab, setTab] = useState<'SPACES' | 'BOOKINGS' | 'AUDIT'>('SPACES');
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [spaces, setSpaces] = useState<AdminSpace[]>([]);
+  const [bookings, setBookings] = useState<AdminBooking[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [rateOverrides, setRateOverrides] = useState<Record<string, number>>({});
   const [message, setMessage] = useState('');
 
   async function loadAdmin() {
     try {
-      const [st, sp] = await Promise.all([
+      const [st, sp, bk, al] = await Promise.all([
         apiFetch<AdminStats>('/admin/stats'),
         apiFetch<AdminSpace[]>('/admin/spaces'),
+        apiFetch<AdminBooking[]>('/admin/bookings'),
+        apiFetch<AuditLog[]>('/admin/audit-logs'),
       ]);
       setStats(st);
       setSpaces(sp);
+      setBookings(bk);
+      setAuditLogs(al);
     } catch (e: unknown) {
       setMessage(e instanceof Error ? e.message : 'Admin access required');
     }
@@ -54,8 +88,9 @@ export default function AdminPage() {
   async function handleReview(
     id: string,
     status: 'APPROVED' | 'REJECTED' | 'PAUSED',
-    hourlyRateInr?: number,
+    defaultRate: number,
   ) {
+    const hourlyRateInr = rateOverrides[id] ?? defaultRate;
     try {
       await apiFetch(`/admin/spaces/${id}/review`, {
         method: 'PATCH',
@@ -66,7 +101,7 @@ export default function AdminPage() {
           commissionPercent: 20,
         }),
       });
-      setMessage(`Space ${status}`);
+      setMessage(`Space ${status} at ₹${hourlyRateInr}/hr`);
       loadAdmin();
     } catch (e: unknown) {
       setMessage(e instanceof Error ? e.message : 'Review update failed');
@@ -84,7 +119,7 @@ export default function AdminPage() {
             Sign in using the <strong>Admin Ops</strong> demo account (top-right Sign In) to manage approvals, pricing, and reconciliation.
           </div>
         ) : (
-          <div className="space-y-8">
+          <div className="space-y-6">
             {message && (
               <div className="rounded-xl bg-blue-50 border border-blue-200 px-4 py-3 text-sm text-blue-800">
                 {message}
@@ -104,16 +139,35 @@ export default function AdminPage() {
                   </p>
                 </div>
                 <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                  <p className="text-xs font-semibold uppercase text-slate-500">Total Listings</p>
-                  <p className="mt-1 text-2xl font-bold text-slate-900">{spaces.length}</p>
+                  <p className="text-xs font-semibold uppercase text-slate-500">Total Listings / Bookings</p>
+                  <p className="mt-1 text-2xl font-bold text-slate-900">
+                    {spaces.length} / {bookings.length}
+                  </p>
                 </div>
               </div>
             )}
 
-            <section>
-              <h2 className="text-lg font-bold text-slate-900 mb-3">
-                Listing Review & Pricing Queue
-              </h2>
+            <div className="flex gap-2 border-b border-slate-200 pb-2">
+              {(['SPACES', 'BOOKINGS', 'AUDIT'] as const).map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setTab(t)}
+                  className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${
+                    tab === t
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {t === 'SPACES'
+                    ? `Listing Queue (${spaces.length})`
+                    : t === 'BOOKINGS'
+                    ? `Bookings & Payments (${bookings.length})`
+                    : `Audit Logs (${auditLogs.length})`}
+                </button>
+              ))}
+            </div>
+
+            {tab === 'SPACES' && (
               <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase text-slate-500">
@@ -121,7 +175,7 @@ export default function AdminPage() {
                       <th className="px-4 py-3">Listing</th>
                       <th className="px-4 py-3">Owner</th>
                       <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">Rate / Comm</th>
+                      <th className="px-4 py-3">Hourly Rate (₹)</th>
                       <th className="px-4 py-3">Actions</th>
                     </tr>
                   </thead>
@@ -148,7 +202,17 @@ export default function AdminPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3 text-xs">
-                          ₹{s.hourly_rate_inr}/hr ({s.commission_percent}%)
+                          <input
+                            type="number"
+                            value={rateOverrides[s.id] ?? s.hourly_rate_inr}
+                            onChange={(e) =>
+                              setRateOverrides({
+                                ...rateOverrides,
+                                [s.id]: Number(e.target.value),
+                              })
+                            }
+                            className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                          />
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex gap-1.5">
@@ -159,7 +223,7 @@ export default function AdminPage() {
                               <Check className="h-3.5 w-3.5" /> Approve
                             </button>
                             <button
-                              onClick={() => handleReview(s.id, 'REJECTED')}
+                              onClick={() => handleReview(s.id, 'REJECTED', s.hourly_rate_inr)}
                               className="flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50"
                             >
                               <X className="h-3.5 w-3.5" /> Reject
@@ -171,7 +235,78 @@ export default function AdminPage() {
                   </tbody>
                 </table>
               </div>
-            </section>
+            )}
+
+            {tab === 'BOOKINGS' && (
+              <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">Booking</th>
+                      <th className="px-4 py-3">Customer</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Total / Fee / Owner</th>
+                      <th className="px-4 py-3">Razorpay Ref</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {bookings.map((b) => (
+                      <tr key={b.id}>
+                        <td className="px-4 py-3">
+                          <span className="font-mono text-xs font-bold">{b.booking_code}</span>
+                          <div className="text-xs text-slate-500">{b.space_title}</div>
+                        </td>
+                        <td className="px-4 py-3 text-xs">
+                          {b.customer_name}
+                          <div className="text-slate-500">{b.customer_mobile}</div>
+                        </td>
+                        <td className="px-4 py-3 text-xs font-semibold">{b.status}</td>
+                        <td className="px-4 py-3 text-xs">
+                          <strong>₹{b.total_inr}</strong> (Fee ₹{b.platform_fee_inr} / Owner ₹
+                          {b.owner_share_inr})
+                        </td>
+                        <td className="px-4 py-3 font-mono text-[11px] text-slate-600">
+                          {b.payment_status || 'PENDING'}
+                          <br />
+                          {b.razorpay_payment_id || b.razorpay_order_id || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {tab === 'AUDIT' && (
+              <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">Time</th>
+                      <th className="px-4 py-3">Actor</th>
+                      <th className="px-4 py-3">Action</th>
+                      <th className="px-4 py-3">Entity</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {auditLogs.map((a) => (
+                      <tr key={a.id}>
+                        <td className="px-4 py-3 text-xs text-slate-500">
+                          {new Date(a.created_at).toLocaleString()}
+                        </td>
+                        <td className="px-4 py-3 text-xs">
+                          {a.actor_name || 'System'} ({a.actor_role || 'SYSTEM'})
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs font-semibold">{a.action}</td>
+                        <td className="px-4 py-3 font-mono text-xs text-slate-600">
+                          {a.entity_type} • {a.entity_id}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </main>

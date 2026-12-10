@@ -233,6 +233,67 @@ export class BookingsService {
     return { received: true };
   }
 
+  async verifyRazorpayPayment(
+    customerId: string,
+    body: {
+      razorpayOrderId: string;
+      razorpayPaymentId: string;
+      razorpaySignature: string;
+    },
+  ) {
+    const secret = process.env.RAZORPAY_KEY_SECRET;
+    if (!secret) {
+      throw new BadRequestException('Razorpay secret not configured');
+    }
+    const expected = crypto
+      .createHmac('sha256', secret)
+      .update(`${body.razorpayOrderId}|${body.razorpayPaymentId}`)
+      .digest('hex');
+
+    if (expected !== body.razorpaySignature) {
+      throw new UnauthorizedException('Invalid Razorpay payment signature');
+    }
+
+    const ownerCheck = await this.db.query(
+      `SELECT 1 FROM payments p JOIN bookings b ON b.id = p.booking_id
+       WHERE p.razorpay_order_id = $1 AND b.customer_id = $2`,
+      [body.razorpayOrderId, customerId],
+    );
+    if (ownerCheck.rows.length === 0) {
+      throw new NotFoundException('Booking order not found for user');
+    }
+
+    return this.confirmBookingByOrderId(body.razorpayOrderId, body.razorpayPaymentId);
+  }
+
+  async verifyQrPass(qrToken: string) {
+    const res = await this.db.query(
+      `
+      SELECT b.booking_code, b.status, b.vehicle_registration, b.vehicle_type,
+             b.start_at, b.end_at, ps.slot_reference, ps.title AS space_title,
+             p.society_name
+      FROM bookings b
+      JOIN parking_spaces ps ON ps.id = b.space_id
+      JOIN properties p ON p.id = ps.property_id
+      WHERE b.qr_token = $1 OR b.booking_code = $1
+      `,
+      [qrToken.trim().toUpperCase()],
+    );
+    if (res.rows.length === 0) {
+      throw new NotFoundException('No booking found for this QR/Booking code');
+    }
+    const row = res.rows[0];
+    const now = new Date();
+    const start = new Date(row.start_at);
+    const end = new Date(row.end_at);
+    const isWithinWindow = now >= new Date(start.getTime() - 30 * 60000) && now <= end;
+
+    return {
+      ...row,
+      isValidForEntry: row.status === 'CONFIRMED' && isWithinWindow,
+    };
+  }
+
   async confirmDevBooking(customerId: string, bookingId: string) {
     if (this.razorpay) {
       throw new BadRequestException('Dev confirmation is disabled when live Razorpay keys are configured');

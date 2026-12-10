@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { MapPin, Clock, Car, Shield, CheckCircle2, QrCode, Search, Map as MapIcon, List } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import { MapPin, Clock, Car, Shield, CheckCircle2, Search, Map as MapIcon, List } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { apiFetch, getStoredUser } from '@/lib/api';
 import type { PriceBreakdown, VehicleType, ParkingType } from '@parkingspot/shared';
@@ -58,6 +59,7 @@ export default function HomePage() {
   } | null>(null);
   const [holdData, setHoldData] = useState<{
     booking: { id: string; booking_code: string; total_inr: number };
+    razorpayKeyId: string | null;
     razorpayOrderId: string;
     devMode: boolean;
   } | null>(null);
@@ -123,6 +125,7 @@ export default function HomePage() {
       const { startAt, endAt } = computeWindow();
       const res = await apiFetch<{
         booking: { id: string; booking_code: string; total_inr: number };
+        razorpayKeyId: string | null;
         razorpayOrderId: string;
         devMode: boolean;
       }>('/bookings/hold', {
@@ -140,6 +143,62 @@ export default function HomePage() {
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Could not reserve slot');
     }
+  }
+
+  async function handleOpenRazorpay() {
+    if (!holdData || !holdData.razorpayKeyId) return;
+    setError('');
+    await new Promise<void>((resolve) => {
+      if ((window as unknown as { Razorpay?: unknown }).Razorpay) {
+        resolve();
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.onload = () => resolve();
+      document.body.appendChild(script);
+    });
+
+    const RazorpayCtor = (window as unknown as {
+      Razorpay: new (opts: Record<string, unknown>) => { open: () => void };
+    }).Razorpay;
+
+    const rzp = new RazorpayCtor({
+      key: holdData.razorpayKeyId,
+      amount: holdData.booking.total_inr * 100,
+      currency: 'INR',
+      name: 'Parking Spot',
+      description: `Booking ${holdData.booking.booking_code}`,
+      order_id: holdData.razorpayOrderId,
+      handler: async (response: {
+        razorpay_order_id: string;
+        razorpay_payment_id: string;
+        razorpay_signature: string;
+      }) => {
+        try {
+          const confirmed = await apiFetch<{
+            id: string;
+            booking_code: string;
+            qr_token: string;
+            total_inr: number;
+          }>('/bookings/verify-payment', {
+            method: 'POST',
+            body: JSON.stringify({
+              razorpayOrderId: response.razorpay_order_id,
+              razorpayPaymentId: response.razorpay_payment_id,
+              razorpaySignature: response.razorpay_signature,
+            }),
+          });
+          setConfirmedBooking(confirmed);
+          setBookingStep('CONFIRMED');
+          searchSpaces();
+        } catch (err: unknown) {
+          setError(err instanceof Error ? err.message : 'Payment verification failed');
+        }
+      },
+      theme: { color: '#2563eb' },
+    });
+    rzp.open();
   }
 
   async function handleDevConfirm() {
@@ -481,9 +540,12 @@ export default function HomePage() {
                     Simulate Razorpay Payment Success (Dev Mode)
                   </button>
                 ) : (
-                  <p className="text-xs text-slate-500">
-                    Razorpay Checkout modal ready for live/test key.
-                  </p>
+                  <button
+                    onClick={handleOpenRazorpay}
+                    className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700"
+                  >
+                    Pay ₹{holdData.booking.total_inr} with Razorpay (UPI / Card)
+                  </button>
                 )}
                 {error && <p className="text-xs text-red-600">{error}</p>}
               </div>
@@ -499,8 +561,8 @@ export default function HomePage() {
                   </p>
                 </div>
 
-                <div className="mx-auto max-w-xs rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-4">
-                  <QrCode className="mx-auto h-16 w-16 text-slate-800 mb-2" />
+                <div className="mx-auto max-w-xs rounded-2xl border-2 border-dashed border-slate-300 bg-white p-5">
+                  <QRCodeSVG value={confirmedBooking.qr_token} size={136} className="mx-auto mb-3" />
                   <p className="font-mono text-sm font-bold text-slate-900">
                     {confirmedBooking.qr_token}
                   </p>

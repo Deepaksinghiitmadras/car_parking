@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { QrCode, MapPin, Calendar } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import { MapPin, Calendar } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { apiFetch, AuthUser } from '@/lib/api';
 
@@ -111,9 +112,9 @@ export default function BookingsPage() {
 
                   <div className="flex flex-col items-end justify-between gap-3 shrink-0">
                     {b.qr_token && b.status === 'CONFIRMED' && (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-center">
-                        <QrCode className="mx-auto h-8 w-8 text-slate-800" />
-                        <p className="font-mono text-[11px] font-bold mt-1">{b.qr_token}</p>
+                      <div className="rounded-xl border border-slate-200 bg-white p-3 text-center">
+                        <QRCodeSVG value={b.qr_token} size={88} className="mx-auto" />
+                        <p className="font-mono text-[11px] font-bold mt-1.5 text-slate-800">{b.qr_token}</p>
                       </div>
                     )}
                     {(b.status === 'CONFIRMED' || b.status === 'HOLD') && (
