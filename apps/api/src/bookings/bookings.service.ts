@@ -81,8 +81,12 @@ export class BookingsService {
       throw new BadRequestException('Invalid booking time range');
     }
 
-    const idempotencyKey =
+    const rawIdempotency =
       dto.idempotencyKey || `${customerId}:${dto.spaceId}:${start.toISOString()}:${end.toISOString()}`;
+    const idempotencyKey =
+      rawIdempotency.length > 100
+        ? crypto.createHash('sha256').update(rawIdempotency).digest('hex')
+        : rawIdempotency;
 
     // Return existing hold/confirmed booking if idempotencyKey matches
     const existing = await this.db.query(

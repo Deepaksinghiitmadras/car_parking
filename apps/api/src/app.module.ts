@@ -12,6 +12,8 @@ import { AdminController } from './admin/admin.controller';
 import { AdminService } from './admin/admin.service';
 import { VehiclesController } from './vehicles/vehicles.controller';
 import { VehiclesService } from './vehicles/vehicles.service';
+import { SupportController } from './support/support.controller';
+import { SupportService } from './support/support.service';
 
 @Module({
   imports: [
@@ -27,6 +29,7 @@ import { VehiclesService } from './vehicles/vehicles.service';
     BookingsController,
     AdminController,
     VehiclesController,
+    SupportController,
   ],
   providers: [
     DatabaseService,
@@ -36,6 +39,7 @@ import { VehiclesService } from './vehicles/vehicles.service';
     BookingsService,
     AdminService,
     VehiclesService,
+    SupportService,
   ],
 })
 export class AppModule {}

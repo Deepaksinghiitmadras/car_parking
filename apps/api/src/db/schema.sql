@@ -134,12 +134,14 @@ CREATE TABLE IF NOT EXISTS bookings (
   total_inr INTEGER NOT NULL,
   owner_share_inr INTEGER NOT NULL,
   qr_token VARCHAR(120),
-  idempotency_key VARCHAR(120) UNIQUE NOT NULL,
+  idempotency_key TEXT UNIQUE NOT NULL,
   hold_expires_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CHECK (end_at > start_at)
 );
+
+ALTER TABLE bookings ALTER COLUMN idempotency_key TYPE TEXT;
 
 -- PostgreSQL Exclusion Constraint: physically prevents overlapping HOLD or CONFIRMED bookings for the same space
 DO $$
@@ -190,6 +192,18 @@ CREATE TABLE IF NOT EXISTS reviews (
   rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
   comment TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS support_tickets (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  booking_id UUID REFERENCES bookings(id) ON DELETE SET NULL,
+  category VARCHAR(40) NOT NULL, -- ACCESS_FAILURE | REFUND | DAMAGE | DISPUTE | OTHER
+  description TEXT NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'OPEN', -- OPEN | IN_PROGRESS | RESOLVED
+  resolution TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS audit_logs (
