@@ -18,6 +18,7 @@ export interface SearchSpacesQuery {
   endAt?: string;
   vehicleType?: VehicleType;
   parkingType?: ParkingType;
+  evCharging?: boolean;
 }
 
 export interface CreateSpaceDto {
@@ -87,6 +88,10 @@ export class SpacesService {
     if (query.parkingType) {
       params.push(query.parkingType);
       conditions.push(`ps.parking_type = $${params.length}`);
+    }
+
+    if (query.evCharging) {
+      conditions.push(`'EV_CHARGING' = ANY(ps.facilities)`);
     }
 
     if (query.startAt && query.endAt) {

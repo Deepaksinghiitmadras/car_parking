@@ -40,6 +40,8 @@ export default function HomePage() {
   const [query, setQuery] = useState('');
   const [vehicleType, setVehicleType] = useState<VehicleType>('HATCHBACK');
   const [parkingType, setParkingType] = useState<string>('');
+  const [evOnly, setEvOnly] = useState(false);
+  const [includeEvCharging, setIncludeEvCharging] = useState(false);
   const [durationHours, setDurationHours] = useState(4);
   const [startDateTime, setStartDateTime] = useState(() => {
     const d = new Date(Date.now() + 60 * 60 * 1000);
@@ -88,6 +90,7 @@ export default function HomePage() {
       });
       if (query.trim()) params.set('q', query.trim());
       if (parkingType) params.set('parkingType', parkingType);
+      if (evOnly) params.set('evCharging', 'true');
       const data = await apiFetch<SpaceResult[]>(`/spaces/search?${params.toString()}`);
       setSpaces(data);
     } catch (e: unknown) {
@@ -111,7 +114,7 @@ export default function HomePage() {
     try {
       const { startAt, endAt } = computeWindow();
       const q = await apiFetch<PriceBreakdown>(
-        `/bookings/quote?spaceId=${space.id}&startAt=${encodeURIComponent(startAt)}&endAt=${encodeURIComponent(endAt)}${promoCode ? `&promoCode=${encodeURIComponent(promoCode)}` : ''}`,
+        `/bookings/quote?spaceId=${space.id}&startAt=${encodeURIComponent(startAt)}&endAt=${encodeURIComponent(endAt)}${promoCode ? `&promoCode=${encodeURIComponent(promoCode)}` : ''}${includeEvCharging ? '&evCharging=true' : ''}`,
       );
       setQuote(q);
       if (getStoredUser()) {
@@ -150,6 +153,7 @@ export default function HomePage() {
           vehicleRegistration: vehicleReg,
           vehicleType,
           promoCode: promoCode.trim() || undefined,
+          includeEvCharging,
         }),
       });
       setHoldData(res);
@@ -335,6 +339,16 @@ export default function HomePage() {
                 {t || 'All Types'}
               </button>
             ))}
+            <button
+              onClick={() => setEvOnly(!evOnly)}
+              className={`rounded-full px-3 py-1 border transition ${
+                evOnly
+                  ? 'bg-emerald-400 text-slate-950 border-emerald-300 font-semibold'
+                  : 'border-white/25 hover:bg-white/10'
+              }`}
+            >
+              ⚡ EV Charging
+            </button>
           </div>
         </section>
 
@@ -520,6 +534,23 @@ export default function HomePage() {
                     <span>₹{quote.totalInr}</span>
                   </div>
                 </div>
+
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeEvCharging}
+                    onChange={(e) => {
+                      setIncludeEvCharging(e.target.checked);
+                      if (selectedSpace) {
+                        const { startAt, endAt } = computeWindow();
+                        apiFetch<PriceBreakdown>(
+                          `/bookings/quote?spaceId=${selectedSpace.id}&startAt=${encodeURIComponent(startAt)}&endAt=${encodeURIComponent(endAt)}${promoCode ? `&promoCode=${encodeURIComponent(promoCode)}` : ''}${e.target.checked ? '&evCharging=true' : ''}`,
+                        ).then(setQuote).catch(() => undefined);
+                      }
+                    }}
+                  />
+                  <span>⚡ Add EV Charging (+₹40 flat)</span>
+                </label>
 
                 <div className="flex gap-2">
                   <input

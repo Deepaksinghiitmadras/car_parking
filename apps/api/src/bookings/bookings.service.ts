@@ -19,6 +19,7 @@ export interface CreateHoldDto {
   vehicleRegistration: string;
   vehicleType: VehicleType;
   promoCode?: string;
+  includeEvCharging?: boolean;
   idempotencyKey?: string;
 }
 
@@ -39,7 +40,13 @@ export class BookingsService {
     }
   }
 
-  async quote(spaceId: string, startAt: string, endAt: string, promoCode?: string): Promise<PriceBreakdown> {
+  async quote(
+    spaceId: string,
+    startAt: string,
+    endAt: string,
+    promoCode?: string,
+    includeEvCharging = false,
+  ): Promise<PriceBreakdown> {
     const start = new Date(startAt);
     const end = new Date(endAt);
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
@@ -59,7 +66,8 @@ export class BookingsService {
 
     const { hourly_rate_inr, commission_percent } = spaceRes.rows[0];
     const hours = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60)));
-    const parkingChargeInr = hours * hourly_rate_inr;
+    const evAddonInr = includeEvCharging ? 40 : 0;
+    const parkingChargeInr = hours * hourly_rate_inr + evAddonInr;
     const platformFeeInr = Math.round((parkingChargeInr * commission_percent) / 100);
     const gstInr = Math.round(platformFeeInr * 0.18);
 
@@ -165,7 +173,13 @@ export class BookingsService {
       throw new ConflictException('Another driver is currently checking out this slot');
     }
 
-    const pricing = await this.quote(dto.spaceId, dto.startAt, dto.endAt, dto.promoCode);
+    const pricing = await this.quote(
+      dto.spaceId,
+      dto.startAt,
+      dto.endAt,
+      dto.promoCode,
+      Boolean(dto.includeEvCharging),
+    );
     const bookingCode = `PS-BKG-${Math.floor(100000 + Math.random() * 900000)}`;
 
     try {

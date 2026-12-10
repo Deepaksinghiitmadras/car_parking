@@ -27,6 +27,7 @@ export class SpacesController {
     @Query('endAt') endAt?: string,
     @Query('vehicleType') vehicleType?: VehicleType,
     @Query('parkingType') parkingType?: ParkingType,
+    @Query('evCharging') evCharging?: string,
   ) {
     return this.spacesService.searchSpaces({
       q,
@@ -37,6 +38,7 @@ export class SpacesController {
       endAt,
       vehicleType,
       parkingType,
+      evCharging: evCharging === 'true',
     });
   }
 
