@@ -35,6 +35,7 @@ export interface CreateSpaceDto {
   dimensions?: string;
   facilities?: string[];
   accessInstructions?: string;
+  permissionDocUrl?: string;
   submitForReview?: boolean;
 }
 
@@ -222,8 +223,8 @@ export class SpacesService {
     return this.db.transaction(async (client) => {
       const propRes = await client.query<{ id: string }>(
         `
-        INSERT INTO properties (society_name, address, locality, city, pin_code, lat, lng, geo_point, permission_status, visitor_rules)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, ST_SetSRID(ST_MakePoint($7, $6), 4326)::geography, 'PENDING', $8)
+        INSERT INTO properties (society_name, address, locality, city, pin_code, lat, lng, geo_point, permission_status, permission_doc_url, visitor_rules)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, ST_SetSRID(ST_MakePoint($7, $6), 4326)::geography, 'PENDING', $8, $9)
         RETURNING id
         `,
         [
@@ -234,6 +235,7 @@ export class SpacesService {
           dto.pinCode,
           dto.lat,
           dto.lng,
+          dto.permissionDocUrl || null,
           dto.visitorRules || null,
         ],
       );
@@ -337,6 +339,20 @@ export class SpacesService {
        VALUES ($1, $2, $3, $4) RETURNING *`,
       [spaceId, storageUrl.trim(), photoType, isPrimary],
     );
+    return res.rows[0];
+  }
+
+  async togglePause(ownerId: string, spaceId: string, pause: boolean) {
+    await this.assertOwnership(ownerId, spaceId);
+    const nextStatus = pause ? 'PAUSED' : 'APPROVED';
+    const res = await this.db.query(
+      `UPDATE parking_spaces SET status = $2, updated_at = NOW()
+       WHERE id = $1 AND status IN ('APPROVED', 'PAUSED') RETURNING *`,
+      [spaceId, nextStatus],
+    );
+    if (res.rows.length === 0) {
+      throw new BadRequestException('Only APPROVED or PAUSED spaces can be toggled');
+    }
     return res.rows[0];
   }
 

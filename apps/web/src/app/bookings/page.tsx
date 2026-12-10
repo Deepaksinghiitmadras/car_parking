@@ -139,6 +139,28 @@ export default function BookingsPage() {
     loadBookings();
   }
 
+  function handleDownloadReceipt(b: CustomerBooking) {
+    const text = [
+      'PARKING SPOT — BOOKING RECEIPT',
+      '================================',
+      `Booking ID : ${b.booking_code}`,
+      `Status     : ${b.status}`,
+      `Space      : ${b.space_title} (Slot ${b.slot_reference})`,
+      `Society    : ${b.society_name}, ${b.locality}, ${b.city}`,
+      `Vehicle    : ${b.vehicle_registration}`,
+      `Window     : ${new Date(b.start_at).toLocaleString()} -> ${new Date(b.end_at).toLocaleString()}`,
+      `Total Paid : INR ${b.total_inr}`,
+      `QR Pass    : ${b.qr_token || 'N/A'}`,
+    ].join('\n');
+    const blob = new Blob([text], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${b.booking_code}-receipt.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="min-h-screen bg-slate-50">
       <Navbar onAuthChange={setUser} />
@@ -295,6 +317,14 @@ export default function BookingsPage() {
                     >
                       Report Issue
                     </button>
+                    {(b.status === 'CONFIRMED' || b.status === 'COMPLETED') && (
+                      <button
+                        onClick={() => handleDownloadReceipt(b)}
+                        className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                      >
+                        Download Receipt
+                      </button>
+                    )}
                   </div>
                 </div>
               ))

@@ -43,6 +43,20 @@ export default function GuardPage() {
     }
   }
 
+  async function handleGuardAction(action: 'CHECK_IN' | 'CHECK_OUT') {
+    if (!result) return;
+    setError('');
+    try {
+      const updated = await apiFetch<{ status: string }>('/bookings/guard-action', {
+        method: 'POST',
+        body: JSON.stringify({ qrToken: result.booking_code, action }),
+      });
+      setResult({ ...result, status: updated.status, isValidForEntry: false });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Guard action failed');
+    }
+  }
+
   return (
     <div className="min-h-screen bg-slate-50">
       <Navbar />
@@ -123,6 +137,24 @@ export default function GuardPage() {
                   Window: {new Date(result.start_at).toLocaleString()} →{' '}
                   {new Date(result.end_at).toLocaleString()}
                 </p>
+                <div className="pt-3 flex gap-2">
+                  {result.status === 'CONFIRMED' && (
+                    <button
+                      onClick={() => handleGuardAction('CHECK_IN')}
+                      className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                    >
+                      Mark Checked-In
+                    </button>
+                  )}
+                  {result.status === 'CHECKED_IN' && (
+                    <button
+                      onClick={() => handleGuardAction('CHECK_OUT')}
+                      className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                    >
+                      Mark Checked-Out (Complete)
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           )}

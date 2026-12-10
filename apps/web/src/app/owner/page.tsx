@@ -61,6 +61,7 @@ export default function OwnerPage() {
     parkingType: 'BASEMENT',
     dimensions: '15ft x 8ft',
     accessInstructions: '',
+    permissionDocUrl: '',
   });
 
   async function loadOwnerData() {
@@ -179,6 +180,16 @@ export default function OwnerPage() {
     setMessage('Blocked 4 hours tomorrow for personal use.');
   }
 
+  async function handleTogglePause(space: OwnerSpace) {
+    const pause = space.status === 'APPROVED';
+    await apiFetch(`/spaces/${space.id}/pause`, {
+      method: 'PATCH',
+      body: JSON.stringify({ pause }),
+    });
+    setMessage(pause ? 'Listing paused.' : 'Listing resumed & live!');
+    loadOwnerData();
+  }
+
   return (
     <div className="min-h-screen bg-slate-50">
       <Navbar onAuthChange={setUser} />
@@ -286,6 +297,12 @@ export default function OwnerPage() {
                   <option value="STILT">Stilt</option>
                   <option value="OPEN">Open</option>
                 </select>
+                <input
+                  placeholder="RWA / Society Permission Document URL (optional)"
+                  value={form.permissionDocUrl}
+                  onChange={(e) => setForm({ ...form, permissionDocUrl: e.target.value })}
+                  className="sm:col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
                 <textarea
                   placeholder="Access instructions for confirmed drivers"
                   value={form.accessInstructions}
@@ -350,6 +367,14 @@ export default function OwnerPage() {
                       >
                         <ImagePlus className="h-3.5 w-3.5" /> Calendar & Photos
                       </button>
+                      {(s.status === 'APPROVED' || s.status === 'PAUSED') && (
+                        <button
+                          onClick={() => handleTogglePause(s)}
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          {s.status === 'APPROVED' ? 'Pause Listing' : 'Resume Listing'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}

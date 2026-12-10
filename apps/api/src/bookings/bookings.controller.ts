@@ -59,6 +59,11 @@ export class BookingsController {
     return this.bookingsService.verifyQrPass(body.qrToken);
   }
 
+  @Post('guard-action')
+  guardAction(@Body() body: { qrToken: string; action: 'CHECK_IN' | 'CHECK_OUT' }) {
+    return this.bookingsService.guardCheckInOut(body.qrToken, body.action);
+  }
+
   @UseGuards(JwtAuthGuard)
   @Post(':id/dev-confirm')
   confirmDev(@Req() req: { user: { sub: string } }, @Param('id') id: string) {

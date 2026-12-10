@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -94,6 +95,17 @@ export class SpacesController {
       body.photoType,
       body.isPrimary,
     );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN')
+  @Patch(':id/pause')
+  togglePause(
+    @Req() req: { user: { sub: string } },
+    @Param('id') id: string,
+    @Body() body: { pause: boolean },
+  ) {
+    return this.spacesService.togglePause(req.user.sub, id, body.pause);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

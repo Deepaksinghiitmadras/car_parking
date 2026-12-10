@@ -298,6 +298,24 @@ export class BookingsService {
     };
   }
 
+  async guardCheckInOut(qrToken: string, action: 'CHECK_IN' | 'CHECK_OUT') {
+    const token = qrToken.trim().toUpperCase();
+    const nextStatus = action === 'CHECK_IN' ? 'CHECKED_IN' : 'COMPLETED';
+    const expectedCurrent = action === 'CHECK_IN' ? 'CONFIRMED' : 'CHECKED_IN';
+    const res = await this.db.query(
+      `UPDATE bookings SET status = $2, updated_at = NOW()
+       WHERE (qr_token = $1 OR booking_code = $1) AND status = $3
+       RETURNING id, booking_code, status`,
+      [token, nextStatus, expectedCurrent],
+    );
+    if (res.rows.length === 0) {
+      throw new BadRequestException(
+        `Booking must be ${expectedCurrent} to perform ${action}`,
+      );
+    }
+    return res.rows[0];
+  }
+
   async confirmDevBooking(customerId: string, bookingId: string) {
     if (this.razorpay) {
       throw new BadRequestException('Dev confirmation is disabled when live Razorpay keys are configured');
