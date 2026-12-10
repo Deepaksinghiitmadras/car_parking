@@ -1,10 +1,16 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { MapPin, Clock, Car, Shield, CheckCircle2, QrCode, Search } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { MapPin, Clock, Car, Shield, CheckCircle2, QrCode, Search, Map as MapIcon, List } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { apiFetch, getStoredUser } from '@/lib/api';
 import type { PriceBreakdown, VehicleType, ParkingType } from '@parkingspot/shared';
+
+const ParkingMap = dynamic(
+  () => import('@/components/ParkingMap').then((m) => m.ParkingMap),
+  { ssr: false, loading: () => <div className="h-[420px] rounded-2xl bg-slate-200 animate-pulse" /> },
+);
 
 interface SpaceResult {
   id: string;
@@ -39,6 +45,7 @@ export default function HomePage() {
 
   const [spaces, setSpaces] = useState<SpaceResult[]>([]);
   const [loading, setLoading] = useState(false);
+  const [viewMode, setViewMode] = useState<'BOTH' | 'LIST' | 'MAP'>('BOTH');
   const [selectedSpace, setSelectedSpace] = useState<SpaceResult | null>(null);
   const [quote, setQuote] = useState<PriceBreakdown | null>(null);
   const [vehicleReg, setVehicleReg] = useState('DL 01 AB 1234');
@@ -264,19 +271,58 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Results Grid */}
+        {/* Results Grid + Map */}
         <section>
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h2 className="text-lg font-bold text-slate-900">
               Available Verified Spaces ({spaces.length})
             </h2>
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-semibold">
+              <button
+                onClick={() => setViewMode('BOTH')}
+                className={`rounded-lg px-3 py-1.5 transition ${
+                  viewMode === 'BOTH' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                Map + List
+              </button>
+              <button
+                onClick={() => setViewMode('MAP')}
+                className={`flex items-center gap-1 rounded-lg px-3 py-1.5 transition ${
+                  viewMode === 'MAP' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <MapIcon className="h-3.5 w-3.5" /> Map
+              </button>
+              <button
+                onClick={() => setViewMode('LIST')}
+                className={`flex items-center gap-1 rounded-lg px-3 py-1.5 transition ${
+                  viewMode === 'LIST' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" /> List
+              </button>
+            </div>
           </div>
+
+          {spaces.length > 0 && (viewMode === 'BOTH' || viewMode === 'MAP') && (
+            <div className="mb-6">
+              <ParkingMap
+                spaces={spaces}
+                durationHours={durationHours}
+                onSelectSpace={(id) => {
+                  const found = spaces.find((s) => s.id === id);
+                  if (found) openReserveModal(found);
+                }}
+              />
+            </div>
+          )}
 
           {spaces.length === 0 ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-slate-500">
               No spaces match your selected window and filters. Try adjusting the time or clearing the locality filter.
             </div>
-          ) : (
+          ) : viewMode === 'MAP' ? null : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {spaces.map((space) => (
                 <div

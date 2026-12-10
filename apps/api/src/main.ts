@@ -6,7 +6,8 @@ async function bootstrap() {
   app.setGlobalPrefix('api');
   const corsOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000')
     .split(',')
-    .map((o) => o.trim());
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
   app.enableCors({
     origin: corsOrigins,
     credentials: true,
