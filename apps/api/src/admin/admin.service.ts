@@ -37,8 +37,13 @@ export class AdminService {
     }
     const res = await this.db.query(
       `
-      SELECT ps.*, p.society_name, p.locality, p.city, p.permission_status,
-             u.name AS owner_name, u.mobile AS owner_mobile
+      SELECT ps.*, p.society_name, p.locality, p.city, p.permission_status, p.permission_doc_url,
+             u.name AS owner_name, u.mobile AS owner_mobile,
+             COALESCE(
+               (SELECT json_agg(json_build_object('id', ph.id, 'storage_url', ph.storage_url, 'photo_type', ph.photo_type, 'is_primary', ph.is_primary))
+                FROM parking_photos ph WHERE ph.space_id = ps.id),
+               '[]'::json
+             ) AS photos
       FROM parking_spaces ps
       JOIN properties p ON p.id = ps.property_id
       JOIN users u ON u.id = ps.owner_id

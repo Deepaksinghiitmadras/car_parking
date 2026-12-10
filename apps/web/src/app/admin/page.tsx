@@ -14,10 +14,12 @@ interface AdminSpace {
   city: string;
   status: string;
   permission_status: string;
+  permission_doc_url: string | null;
   hourly_rate_inr: number;
   commission_percent: number;
   owner_name: string;
   owner_mobile: string;
+  photos?: { id: string; storage_url: string; photo_type: string; is_primary: boolean }[];
 }
 
 interface AdminBooking {
@@ -260,10 +262,37 @@ export default function AdminPage() {
                     {spaces.map((s) => (
                       <tr key={s.id}>
                         <td className="px-4 py-3">
-                          <p className="font-semibold text-slate-900">{s.title}</p>
-                          <p className="text-xs text-slate-500">
-                            {s.listing_code} • {s.society_name}, {s.locality}
-                          </p>
+                          <div className="flex items-start gap-3">
+                            {s.photos && s.photos.length > 0 ? (
+                              <a href={s.photos[0].storage_url} target="_blank" rel="noreferrer">
+                                <img
+                                  src={s.photos[0].storage_url}
+                                  alt={s.title}
+                                  className="h-14 w-20 rounded-lg object-cover border border-slate-200 shrink-0"
+                                />
+                              </a>
+                            ) : (
+                              <div className="flex h-14 w-20 items-center justify-center rounded-lg bg-slate-100 text-[10px] text-slate-400 shrink-0">
+                                No photo
+                              </div>
+                            )}
+                            <div>
+                              <p className="font-semibold text-slate-900">{s.title}</p>
+                              <p className="text-xs text-slate-500">
+                                {s.listing_code} • {s.society_name}, {s.locality}
+                              </p>
+                              {s.permission_doc_url && (
+                                <a
+                                  href={s.permission_doc_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-[11px] font-semibold text-blue-600 hover:underline"
+                                >
+                                  View RWA Doc
+                                </a>
+                              )}
+                            </div>
+                          </div>
                         </td>
                         <td className="px-4 py-3 text-xs">
                           {s.owner_name}

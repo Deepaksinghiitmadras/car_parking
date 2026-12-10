@@ -156,6 +156,30 @@ export default function OwnerPage() {
     setManagingSpace(null);
   }
 
+  function compressImageToDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read image'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image file'));
+        img.onload = () => {
+          const maxW = 800;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return reject(new Error('Canvas unavailable'));
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.75));
+        };
+        img.src = reader.result as string;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !managingSpace) return;
@@ -168,21 +192,30 @@ export default function OwnerPage() {
         method: 'POST',
         body: JSON.stringify({ filename: file.name, contentType: file.type || 'image/jpeg' }),
       });
-      if (!res.configured || !res.uploadUrl || !res.publicUrl) {
-        setMessage('Cloudflare R2 not configured yet — paste an image URL below instead.');
-        return;
+
+      let finalUrl: string;
+      if (res.configured && res.uploadUrl && res.publicUrl) {
+        await fetch(res.uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': file.type || 'image/jpeg' },
+          body: file,
+        });
+        finalUrl = res.publicUrl;
+      } else {
+        finalUrl = await compressImageToDataUrl(file);
       }
-      await fetch(res.uploadUrl, {
-        method: 'PUT',
-        headers: { 'Content-Type': file.type || 'image/jpeg' },
-        body: file,
-      });
+
       await apiFetch(`/spaces/${managingSpace.id}/photos`, {
         method: 'POST',
-        body: JSON.stringify({ storageUrl: res.publicUrl, photoType: 'BAY', isPrimary: true }),
+        body: JSON.stringify({ storageUrl: finalUrl, photoType: 'BAY', isPrimary: true }),
       });
-      setMessage('Photo uploaded to Cloudflare R2 and saved!');
+      setMessage(
+        res.configured
+          ? 'Photo uploaded to Cloudflare R2 and saved!'
+          : 'Photo compressed and saved to space!',
+      );
       setManagingSpace(null);
+      loadOwnerData();
     } catch (err: unknown) {
       setMessage(err instanceof Error ? err.message : 'Upload failed');
     }
@@ -515,7 +548,6 @@ export default function OwnerPage() {
                 className="block w-full text-xs text-slate-600 file:mr-2 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-blue-700"
               />
               <input
-                required
                 type="url"
                 placeholder="Or paste image URL (https://...)"
                 value={photoUrl}
@@ -524,9 +556,10 @@ export default function OwnerPage() {
               />
               <button
                 type="submit"
-                className="w-full rounded-lg bg-blue-600 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                disabled={!photoUrl.trim()}
+                className="w-full rounded-lg bg-blue-600 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
               >
-                Save Photo
+                Save Image URL
               </button>
             </form>
           </div>

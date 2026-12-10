@@ -104,21 +104,29 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
             <Link href="/" className="rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
               Find Parking
             </Link>
-            <Link href="/bookings" className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
-              <CalendarCheck className="h-4 w-4" />
-              <span className="hidden sm:inline">My Bookings</span>
-            </Link>
-            <Link href="/owner" className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
-              <Building2 className="h-4 w-4" />
-              <span className="hidden sm:inline">Owner Portal</span>
-            </Link>
-            <Link href="/admin" className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
-              <ShieldCheck className="h-4 w-4" />
-              <span className="hidden sm:inline">Admin</span>
-            </Link>
-            <Link href="/guard" className="rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
-              <span className="hidden sm:inline">Guard Gate</span>
-            </Link>
+            {user && (
+              <Link href="/bookings" className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
+                <CalendarCheck className="h-4 w-4" />
+                <span className="hidden sm:inline">My Bookings</span>
+              </Link>
+            )}
+            {(user?.role === 'OWNER' || user?.role === 'ADMIN') && (
+              <Link href="/owner" className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
+                <Building2 className="h-4 w-4" />
+                <span className="hidden sm:inline">Owner Portal</span>
+              </Link>
+            )}
+            {user?.role === 'ADMIN' && (
+              <>
+                <Link href="/admin" className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
+                  <ShieldCheck className="h-4 w-4" />
+                  <span className="hidden sm:inline">Admin</span>
+                </Link>
+                <Link href="/guard" className="rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
+                  <span className="hidden sm:inline">Guard Gate</span>
+                </Link>
+              </>
+            )}
 
             {user ? (
               <div className="relative flex items-center gap-2 pl-2 border-l border-slate-200">

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { QRCodeSVG } from 'qrcode.react';
-import { MapPin, Clock, Car, Shield, CheckCircle2, Search, Map as MapIcon, List } from 'lucide-react';
+import { MapPin, Clock, Car, Shield, CheckCircle2, Search, Map as MapIcon, List, LocateFixed } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { apiFetch, getStoredUser } from '@/lib/api';
 import type { PriceBreakdown, VehicleType, ParkingType } from '@parkingspot/shared';
@@ -34,6 +34,7 @@ interface SpaceResult {
   primary_photo_url?: string | null;
   avg_rating?: number | null;
   review_count?: number;
+  distance_meters?: number;
 }
 
 export default function HomePage() {
@@ -42,6 +43,7 @@ export default function HomePage() {
   const [parkingType, setParkingType] = useState<string>('');
   const [evOnly, setEvOnly] = useState(false);
   const [includeEvCharging, setIncludeEvCharging] = useState(false);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [durationHours, setDurationHours] = useState(4);
   const [startDateTime, setStartDateTime] = useState(() => {
     const d = new Date(Date.now() + 60 * 60 * 1000);
@@ -78,7 +80,7 @@ export default function HomePage() {
     return { startAt: start.toISOString(), endAt: end.toISOString() };
   }
 
-  async function searchSpaces() {
+  async function searchSpaces(overrideCoords?: { lat: number; lng: number } | null) {
     setLoading(true);
     setError('');
     try {
@@ -88,6 +90,12 @@ export default function HomePage() {
         startAt,
         endAt,
       });
+      const coords = overrideCoords !== undefined ? overrideCoords : userCoords;
+      if (coords) {
+        params.set('lat', String(coords.lat));
+        params.set('lng', String(coords.lng));
+        params.set('radiusKm', '25');
+      }
       if (query.trim()) params.set('q', query.trim());
       if (parkingType) params.set('parkingType', parkingType);
       if (evOnly) params.set('evCharging', 'true');
@@ -98,6 +106,26 @@ export default function HomePage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleNearMe() {
+    if (!navigator.geolocation) {
+      setError('Geolocation is not supported by your browser');
+      return;
+    }
+    setLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setUserCoords(coords);
+        setQuery('');
+        searchSpaces(coords);
+      },
+      () => {
+        setLoading(false);
+        setError('Location permission denied. You can still search by locality name.');
+      },
+    );
   }
 
   useEffect(() => {
@@ -263,12 +291,30 @@ export default function HomePage() {
               <label className="block text-[11px] font-semibold uppercase tracking-wider text-blue-200 mb-1">
                 Locality / Society
               </label>
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="e.g. Sector 62, Sector 18, Noida..."
-                className="w-full rounded-lg bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-              />
+              <div className="flex gap-1.5">
+                <input
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    if (userCoords) setUserCoords(null);
+                  }}
+                  placeholder="e.g. Sector 62, Sector 18, Noida..."
+                  className="w-full rounded-lg bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
+                />
+                <button
+                  type="button"
+                  onClick={handleNearMe}
+                  title="Use my current location"
+                  className={`flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold shrink-0 transition ${
+                    userCoords
+                      ? 'bg-emerald-500 text-white'
+                      : 'bg-white/20 text-white hover:bg-white/30'
+                  }`}
+                >
+                  <LocateFixed className="h-4 w-4" />
+                  <span className="hidden sm:inline">Near Me</span>
+                </button>
+              </div>
             </div>
 
             <div>
@@ -314,7 +360,7 @@ export default function HomePage() {
 
             <div className="flex items-end">
               <button
-                onClick={searchSpaces}
+                onClick={() => searchSpaces()}
                 disabled={loading}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-500 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-400 transition"
               >
@@ -438,6 +484,11 @@ export default function HomePage() {
                         <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-600">
                           <MapPin className="h-3.5 w-3.5 text-slate-400" />
                           {space.society_name}, {space.locality}, {space.city}
+                          {space.distance_meters && space.distance_meters > 0 ? (
+                            <span className="ml-1 font-semibold text-blue-600">
+                              ({(space.distance_meters / 1000).toFixed(1)} km)
+                            </span>
+                          ) : null}
                         </p>
                       </div>
 
@@ -511,6 +562,14 @@ export default function HomePage() {
                 Close
               </button>
             </div>
+
+            {selectedSpace.primary_photo_url && (
+              <img
+                src={selectedSpace.primary_photo_url}
+                alt={selectedSpace.title}
+                className="mb-4 h-40 w-full rounded-xl object-cover border border-slate-200"
+              />
+            )}
 
             {bookingStep === 'QUOTE' && quote && (
               <div className="space-y-4">
