@@ -155,6 +155,12 @@ export class SpacesService {
           ORDER BY ph.is_primary DESC, ph.created_at ASC
           LIMIT 1
         ) AS primary_photo_url,
+        (
+          SELECT ROUND(AVG(r.rating), 1)::double precision FROM reviews r WHERE r.space_id = ps.id
+        ) AS avg_rating,
+        (
+          SELECT COUNT(*)::integer FROM reviews r WHERE r.space_id = ps.id
+        ) AS review_count,
         ${distanceSelect}
       FROM parking_spaces ps
       JOIN properties p ON p.id = ps.property_id

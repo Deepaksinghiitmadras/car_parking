@@ -34,6 +34,13 @@ export default function OwnerPage() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [spaces, setSpaces] = useState<OwnerSpace[]>([]);
   const [bookings, setBookings] = useState<OwnerBooking[]>([]);
+  const [payoutSummary, setPayoutSummary] = useState<{
+    grossInr: number;
+    feesInr: number;
+    totalEarnedInr: number;
+    paidInr: number;
+    pendingInr: number;
+  } | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [managingSpace, setManagingSpace] = useState<OwnerSpace | null>(null);
   const [availStart, setAvailStart] = useState(() => new Date().toISOString().slice(0, 16));
@@ -58,12 +65,20 @@ export default function OwnerPage() {
 
   async function loadOwnerData() {
     try {
-      const [s, b] = await Promise.all([
+      const [s, b, p] = await Promise.all([
         apiFetch<OwnerSpace[]>('/spaces/owner/my-spaces'),
         apiFetch<OwnerBooking[]>('/bookings/owner'),
+        apiFetch<{
+          grossInr: number;
+          feesInr: number;
+          totalEarnedInr: number;
+          paidInr: number;
+          pendingInr: number;
+        }>('/bookings/owner/payouts'),
       ]);
       setSpaces(s);
       setBookings(b);
+      setPayoutSummary(p);
     } catch (e: unknown) {
       setMessage(e instanceof Error ? e.message : 'Unable to load owner data');
     }
@@ -194,6 +209,27 @@ export default function OwnerPage() {
             {message && (
               <div className="rounded-xl bg-blue-50 border border-blue-200 px-4 py-3 text-sm text-blue-800">
                 {message}
+              </div>
+            )}
+
+            {payoutSummary && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                  <p className="text-[11px] font-semibold uppercase text-slate-500">Gross Bookings</p>
+                  <p className="mt-1 text-xl font-bold text-slate-900">₹{payoutSummary.grossInr}</p>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                  <p className="text-[11px] font-semibold uppercase text-slate-500">Net Earned</p>
+                  <p className="mt-1 text-xl font-bold text-emerald-700">₹{payoutSummary.totalEarnedInr}</p>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                  <p className="text-[11px] font-semibold uppercase text-slate-500">Settled / Paid</p>
+                  <p className="mt-1 text-xl font-bold text-slate-900">₹{payoutSummary.paidInr}</p>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                  <p className="text-[11px] font-semibold uppercase text-slate-500">Pending Payout</p>
+                  <p className="mt-1 text-xl font-bold text-blue-600">₹{payoutSummary.pendingInr}</p>
+                </div>
               </div>
             )}
 

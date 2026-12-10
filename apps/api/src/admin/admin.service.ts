@@ -127,4 +127,43 @@ export class AdminService {
     );
     return res.rows;
   }
+
+  async listOwnerPayoutBalances() {
+    const res = await this.db.query(
+      `
+      SELECT
+        u.id AS owner_id,
+        u.name AS owner_name,
+        u.mobile AS owner_mobile,
+        COALESCE(SUM(b.parking_charge_inr), 0)::integer AS gross_inr,
+        COALESCE(SUM(b.platform_fee_inr), 0)::integer AS fees_inr,
+        COALESCE(SUM(b.owner_share_inr), 0)::integer AS earned_inr,
+        COALESCE((SELECT SUM(p.net_inr) FROM payouts p WHERE p.owner_id = u.id AND p.status = 'PAID'), 0)::integer AS paid_inr
+      FROM users u
+      JOIN parking_spaces ps ON ps.owner_id = u.id
+      LEFT JOIN bookings b ON b.space_id = ps.id AND b.status IN ('CONFIRMED', 'CHECKED_IN', 'COMPLETED')
+      GROUP BY u.id, u.name, u.mobile
+      ORDER BY earned_inr DESC
+      `,
+    );
+    return res.rows.map((r) => ({
+      ...r,
+      pending_inr: Math.max(0, r.earned_inr - r.paid_inr),
+    }));
+  }
+
+  async settleOwnerPayout(adminId: string, ownerId: string, amountInr: number) {
+    const batchRef = `BATCH-${Date.now()}`;
+    const res = await this.db.query(
+      `INSERT INTO payouts (owner_id, batch_reference, gross_inr, fees_inr, net_inr, status)
+       VALUES ($1, $2, $3, 0, $3, 'PAID') RETURNING *`,
+      [ownerId, batchRef, amountInr],
+    );
+    await this.db.query(
+      `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata)
+       VALUES ($1, 'OWNER_PAYOUT_SETTLED', 'PAYOUT', $2, $3)`,
+      [adminId, res.rows[0].id, JSON.stringify({ ownerId, amountInr, batchRef })],
+    );
+    return res.rows[0];
+  }
 }

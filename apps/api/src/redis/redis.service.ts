@@ -28,7 +28,8 @@ export class RedisService implements OnModuleDestroy {
 
   async onModuleDestroy() {
     if (this.client) {
-      await this.client.quit().catch(() => undefined);
+      this.client.disconnect();
+      this.client = null;
     }
   }
 

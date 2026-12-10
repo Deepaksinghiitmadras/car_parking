@@ -32,6 +32,8 @@ interface SpaceResult {
   lng: number;
   visitor_rules: string | null;
   primary_photo_url?: string | null;
+  avg_rating?: number | null;
+  review_count?: number;
 }
 
 export default function HomePage() {
@@ -411,6 +413,11 @@ export default function HomePage() {
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
                           <Shield className="h-3 w-3" /> RWA Verified • {space.parking_type}
                         </span>
+                        {space.review_count && space.review_count > 0 ? (
+                          <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                            ★ {space.avg_rating} ({space.review_count})
+                          </span>
+                        ) : null}
                         <h3 className="mt-2 text-base font-bold text-slate-900">{space.title}</h3>
                         <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-600">
                           <MapPin className="h-3.5 w-3.5 text-slate-400" />

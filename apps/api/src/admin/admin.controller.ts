@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { JwtAuthGuard, Roles, RolesGuard } from '../auth/auth.guard';
 import { ListingStatus } from '@parkingspot/shared';
@@ -43,5 +43,18 @@ export class AdminController {
   @Get('audit-logs')
   getAuditLogs() {
     return this.adminService.getAuditLogs();
+  }
+
+  @Get('payouts')
+  listPayouts() {
+    return this.adminService.listOwnerPayoutBalances();
+  }
+
+  @Post('payouts/settle')
+  settlePayout(
+    @Req() req: { user: { sub: string } },
+    @Body() body: { ownerId: string; amountInr: number },
+  ) {
+    return this.adminService.settleOwnerPayout(req.user.sub, body.ownerId, body.amountInr);
   }
 }

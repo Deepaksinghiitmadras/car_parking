@@ -45,6 +45,9 @@ export default function BookingsPage() {
     colour: '',
   });
   const [error, setError] = useState('');
+  const [reviewBookingId, setReviewBookingId] = useState<string | null>(null);
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
 
   async function loadBookings() {
     try {
@@ -85,6 +88,22 @@ export default function BookingsPage() {
       loadBookings();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Cancel failed');
+    }
+  }
+
+  async function handleSubmitReview(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reviewBookingId) return;
+    try {
+      await apiFetch(`/bookings/${reviewBookingId}/review`, {
+        method: 'POST',
+        body: JSON.stringify({ rating, comment }),
+      });
+      setReviewBookingId(null);
+      setComment('');
+      loadBookings();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not save review');
     }
   }
 
@@ -227,7 +246,15 @@ export default function BookingsPage() {
                         onClick={() => handleCancel(b.id)}
                         className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50"
                       >
-                        Cancel Booking
+                        Cancel & Refund
+                      </button>
+                    )}
+                    {(b.status === 'CONFIRMED' || b.status === 'COMPLETED') && (
+                      <button
+                        onClick={() => setReviewBookingId(b.id)}
+                        className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                      >
+                        ★ Rate Space
                       </button>
                     )}
                   </div>
@@ -238,6 +265,50 @@ export default function BookingsPage() {
           </div>
         )}
       </main>
+
+      {reviewBookingId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleSubmitReview}
+            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl space-y-4"
+          >
+            <h3 className="text-base font-bold text-slate-900">Rate Your Parking Experience</h3>
+            <select
+              value={rating}
+              onChange={(e) => setRating(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              {[5, 4, 3, 2, 1].map((r) => (
+                <option key={r} value={r}>
+                  {'★'.repeat(r)} ({r}/5)
+                </option>
+              ))}
+            </select>
+            <textarea
+              placeholder="Share feedback on access, security, or space size..."
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              rows={3}
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setReviewBookingId(null)}
+                className="flex-1 rounded-lg border border-slate-300 py-2 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="flex-1 rounded-lg bg-blue-600 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                Submit Review
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

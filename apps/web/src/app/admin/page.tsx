@@ -46,6 +46,17 @@ interface AuditLog {
   created_at: string;
 }
 
+interface AdminPayoutRow {
+  owner_id: string;
+  owner_name: string;
+  owner_mobile: string;
+  gross_inr: number;
+  fees_inr: number;
+  earned_inr: number;
+  paid_inr: number;
+  pending_inr: number;
+}
+
 interface AdminStats {
   spacesByStatus: { status: string; count: string }[];
   bookingsByStatus: { status: string; count: string }[];
@@ -54,25 +65,28 @@ interface AdminStats {
 
 export default function AdminPage() {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [tab, setTab] = useState<'SPACES' | 'BOOKINGS' | 'AUDIT'>('SPACES');
+  const [tab, setTab] = useState<'SPACES' | 'BOOKINGS' | 'PAYOUTS' | 'AUDIT'>('SPACES');
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [spaces, setSpaces] = useState<AdminSpace[]>([]);
   const [bookings, setBookings] = useState<AdminBooking[]>([]);
+  const [payouts, setPayouts] = useState<AdminPayoutRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [rateOverrides, setRateOverrides] = useState<Record<string, number>>({});
   const [message, setMessage] = useState('');
 
   async function loadAdmin() {
     try {
-      const [st, sp, bk, al] = await Promise.all([
+      const [st, sp, bk, py, al] = await Promise.all([
         apiFetch<AdminStats>('/admin/stats'),
         apiFetch<AdminSpace[]>('/admin/spaces'),
         apiFetch<AdminBooking[]>('/admin/bookings'),
+        apiFetch<AdminPayoutRow[]>('/admin/payouts'),
         apiFetch<AuditLog[]>('/admin/audit-logs'),
       ]);
       setStats(st);
       setSpaces(sp);
       setBookings(bk);
+      setPayouts(py);
       setAuditLogs(al);
     } catch (e: unknown) {
       setMessage(e instanceof Error ? e.message : 'Admin access required');
@@ -106,6 +120,16 @@ export default function AdminPage() {
     } catch (e: unknown) {
       setMessage(e instanceof Error ? e.message : 'Review update failed');
     }
+  }
+
+  async function handleSettlePayout(ownerId: string, amountInr: number) {
+    if (amountInr <= 0) return;
+    await apiFetch('/admin/payouts/settle', {
+      method: 'POST',
+      body: JSON.stringify({ ownerId, amountInr }),
+    });
+    setMessage(`Settled ₹${amountInr} payout`);
+    loadAdmin();
   }
 
   return (
@@ -147,8 +171,8 @@ export default function AdminPage() {
               </div>
             )}
 
-            <div className="flex gap-2 border-b border-slate-200 pb-2">
-              {(['SPACES', 'BOOKINGS', 'AUDIT'] as const).map((t) => (
+            <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
+              {(['SPACES', 'BOOKINGS', 'PAYOUTS', 'AUDIT'] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
@@ -162,6 +186,8 @@ export default function AdminPage() {
                     ? `Listing Queue (${spaces.length})`
                     : t === 'BOOKINGS'
                     ? `Bookings & Payments (${bookings.length})`
+                    : t === 'PAYOUTS'
+                    ? `Owner Payouts (${payouts.length})`
                     : `Audit Logs (${auditLogs.length})`}
                 </button>
               ))}
@@ -269,6 +295,46 @@ export default function AdminPage() {
                           {b.payment_status || 'PENDING'}
                           <br />
                           {b.razorpay_payment_id || b.razorpay_order_id || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {tab === 'PAYOUTS' && (
+              <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">Owner</th>
+                      <th className="px-4 py-3">Gross</th>
+                      <th className="px-4 py-3">Earned</th>
+                      <th className="px-4 py-3">Paid</th>
+                      <th className="px-4 py-3">Pending</th>
+                      <th className="px-4 py-3">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {payouts.map((p) => (
+                      <tr key={p.owner_id}>
+                        <td className="px-4 py-3 text-xs">
+                          <strong>{p.owner_name}</strong>
+                          <div className="text-slate-500">{p.owner_mobile}</div>
+                        </td>
+                        <td className="px-4 py-3 text-xs">₹{p.gross_inr}</td>
+                        <td className="px-4 py-3 text-xs font-semibold">₹{p.earned_inr}</td>
+                        <td className="px-4 py-3 text-xs">₹{p.paid_inr}</td>
+                        <td className="px-4 py-3 text-xs font-bold text-blue-600">₹{p.pending_inr}</td>
+                        <td className="px-4 py-3">
+                          <button
+                            disabled={p.pending_inr <= 0}
+                            onClick={() => handleSettlePayout(p.owner_id, p.pending_inr)}
+                            className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+                          >
+                            Settle ₹{p.pending_inr}
+                          </button>
                         </td>
                       </tr>
                     ))}

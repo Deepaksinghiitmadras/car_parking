@@ -78,6 +78,23 @@ export class BookingsController {
     return this.bookingsService.getOwnerBookings(req.user.sub);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN')
+  @Get('owner/payouts')
+  getOwnerPayouts(@Req() req: { user: { sub: string } }) {
+    return this.bookingsService.getOwnerPayoutSummary(req.user.sub);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/review')
+  addReview(
+    @Req() req: { user: { sub: string } },
+    @Param('id') id: string,
+    @Body() body: { rating: number; comment?: string },
+  ) {
+    return this.bookingsService.addReview(req.user.sub, id, body.rating, body.comment);
+  }
+
   @UseGuards(JwtAuthGuard)
   @Post(':id/cancel')
   cancel(@Req() req: { user: { sub: string } }, @Param('id') id: string) {

@@ -363,16 +363,125 @@ export class BookingsService {
     return res.rows;
   }
 
-  async cancelBooking(userId: string, bookingId: string) {
-    const res = await this.db.query(
-      `UPDATE bookings SET status = 'CANCELLED', updated_at = NOW()
-       WHERE id = $1 AND customer_id = $2 AND status IN ('HOLD', 'CONFIRMED')
-       RETURNING *`,
-      [bookingId, userId],
+  async getOwnerPayoutSummary(ownerId: string) {
+    const totalsRes = await this.db.query<{
+      gross_inr: string;
+      fees_inr: string;
+      net_payable_inr: string;
+    }>(
+      `
+      SELECT
+        COALESCE(SUM(b.parking_charge_inr), 0)::text AS gross_inr,
+        COALESCE(SUM(b.platform_fee_inr), 0)::text AS fees_inr,
+        COALESCE(SUM(b.owner_share_inr), 0)::text AS net_payable_inr
+      FROM bookings b
+      JOIN parking_spaces ps ON ps.id = b.space_id
+      WHERE ps.owner_id = $1 AND b.status IN ('CONFIRMED', 'CHECKED_IN', 'COMPLETED')
+      `,
+      [ownerId],
     );
-    if (res.rows.length === 0) {
-      throw new NotFoundException('Cancellable booking not found');
+
+    const paidRes = await this.db.query<{ paid_inr: string }>(
+      `SELECT COALESCE(SUM(net_inr), 0)::text AS paid_inr FROM payouts WHERE owner_id = $1 AND status = 'PAID'`,
+      [ownerId],
+    );
+
+    const historyRes = await this.db.query(
+      `SELECT * FROM payouts WHERE owner_id = $1 ORDER BY created_at DESC LIMIT 50`,
+      [ownerId],
+    );
+
+    const totalNet = Number(totalsRes.rows[0].net_payable_inr);
+    const totalPaid = Number(paidRes.rows[0].paid_inr);
+
+    return {
+      grossInr: Number(totalsRes.rows[0].gross_inr),
+      feesInr: Number(totalsRes.rows[0].fees_inr),
+      totalEarnedInr: totalNet,
+      paidInr: totalPaid,
+      pendingInr: Math.max(0, totalNet - totalPaid),
+      payouts: historyRes.rows,
+    };
+  }
+
+  async cancelBooking(userId: string, bookingId: string) {
+    return this.db.transaction(async (client) => {
+      const bRes = await client.query<{
+        id: string;
+        booking_code: string;
+        status: string;
+      }>(
+        `UPDATE bookings SET status = 'CANCELLED', updated_at = NOW()
+         WHERE id = $1 AND customer_id = $2 AND status IN ('HOLD', 'CONFIRMED')
+         RETURNING id, booking_code, status`,
+        [bookingId, userId],
+      );
+      if (bRes.rows.length === 0) {
+        throw new NotFoundException('Cancellable booking not found');
+      }
+
+      const payRes = await client.query<{
+        id: string;
+        razorpay_payment_id: string | null;
+        amount_inr: number;
+        status: string;
+      }>(
+        `SELECT id, razorpay_payment_id, amount_inr, status FROM payments WHERE booking_id = $1`,
+        [bookingId],
+      );
+
+      if (payRes.rows.length > 0 && payRes.rows[0].status === 'CAPTURED') {
+        const pay = payRes.rows[0];
+        let refundRef = `rfnd_dev_${Date.now()}`;
+        if (this.razorpay && pay.razorpay_payment_id && !pay.razorpay_payment_id.startsWith('pay_dev_')) {
+          try {
+            const refund = await this.razorpay.payments.refund(pay.razorpay_payment_id, {
+              amount: pay.amount_inr * 100,
+            });
+            refundRef = refund.id;
+          } catch (err) {
+            this.logger.warn(`Razorpay refund API failed for ${pay.razorpay_payment_id}`, err);
+          }
+        }
+        await client.query(
+          `UPDATE payments SET status = 'REFUNDED', refund_reference = $2, updated_at = NOW() WHERE id = $1`,
+          [pay.id, refundRef],
+        );
+      }
+
+      await client.query(
+        `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata)
+         VALUES ($1, 'BOOKING_CANCELLED', 'BOOKING', $2, $3)`,
+        [userId, bookingId, JSON.stringify({ bookingCode: bRes.rows[0].booking_code })],
+      );
+
+      return bRes.rows[0];
+    });
+  }
+
+  async addReview(
+    customerId: string,
+    bookingId: string,
+    rating: number,
+    comment?: string,
+  ) {
+    if (rating < 1 || rating > 5) {
+      throw new BadRequestException('Rating must be between 1 and 5');
     }
+    const bRes = await this.db.query<{ space_id: string }>(
+      `SELECT space_id FROM bookings WHERE id = $1 AND customer_id = $2 AND status IN ('CONFIRMED', 'COMPLETED')`,
+      [bookingId, customerId],
+    );
+    if (bRes.rows.length === 0) {
+      throw new NotFoundException('Confirmed booking not found for review');
+    }
+    const res = await this.db.query(
+      `INSERT INTO reviews (booking_id, space_id, customer_id, rating, comment)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (booking_id) DO UPDATE SET rating = $4, comment = $5
+       RETURNING *`,
+      [bookingId, bRes.rows[0].space_id, customerId, rating, comment?.trim() || null],
+    );
     return res.rows[0];
   }
 }
