@@ -50,6 +50,15 @@ export class AdminController {
     return this.adminService.listOwnerPayoutBalances();
   }
 
+  @Patch('owners/:id/kyc')
+  verifyOwnerKyc(
+    @Req() req: { user: { sub: string } },
+    @Param('id') id: string,
+    @Body() body: { identityStatus: 'VERIFIED' | 'REJECTED' },
+  ) {
+    return this.adminService.verifyOwnerKyc(req.user.sub, id, body.identityStatus);
+  }
+
   @Post('payouts/settle')
   settlePayout(
     @Req() req: { user: { sub: string } },

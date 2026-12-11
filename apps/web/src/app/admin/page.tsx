@@ -52,6 +52,9 @@ interface AdminPayoutRow {
   owner_id: string;
   owner_name: string;
   owner_mobile: string;
+  identity_status: string | null;
+  payout_profile_reference: string | null;
+  owner_address: string | null;
   gross_inr: number;
   fees_inr: number;
   earned_inr: number;
@@ -157,6 +160,15 @@ export default function AdminPage() {
       body: JSON.stringify({ ownerId, amountInr }),
     });
     setMessage(`Settled ₹${amountInr} payout`);
+    loadAdmin();
+  }
+
+  async function handleVerifyOwnerKyc(ownerId: string, identityStatus: 'VERIFIED' | 'REJECTED') {
+    await apiFetch(`/admin/owners/${ownerId}/kyc`, {
+      method: 'PATCH',
+      body: JSON.stringify({ identityStatus }),
+    });
+    setMessage(`Owner KYC marked ${identityStatus}`);
     loadAdmin();
   }
 
@@ -388,12 +400,12 @@ export default function AdminPage() {
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                     <tr>
-                      <th className="px-4 py-3">Owner</th>
-                      <th className="px-4 py-3">Gross</th>
+                      <th className="px-4 py-3">Owner &amp; KYC</th>
+                      <th className="px-4 py-3">Payout UPI/Bank</th>
                       <th className="px-4 py-3">Earned</th>
                       <th className="px-4 py-3">Paid</th>
                       <th className="px-4 py-3">Pending</th>
-                      <th className="px-4 py-3">Action</th>
+                      <th className="px-4 py-3">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -402,19 +414,34 @@ export default function AdminPage() {
                         <td className="px-4 py-3 text-xs">
                           <strong>{p.owner_name}</strong>
                           <div className="text-slate-500">{p.owner_mobile}</div>
+                          <span className="inline-block mt-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold">
+                            KYC: {p.identity_status || 'PENDING'}
+                          </span>
                         </td>
-                        <td className="px-4 py-3 text-xs">₹{p.gross_inr}</td>
+                        <td className="px-4 py-3 text-xs font-mono text-slate-700">
+                          {p.payout_profile_reference || 'Not submitted'}
+                        </td>
                         <td className="px-4 py-3 text-xs font-semibold">₹{p.earned_inr}</td>
                         <td className="px-4 py-3 text-xs">₹{p.paid_inr}</td>
                         <td className="px-4 py-3 text-xs font-bold text-blue-600">₹{p.pending_inr}</td>
                         <td className="px-4 py-3">
-                          <button
-                            disabled={p.pending_inr <= 0}
-                            onClick={() => handleSettlePayout(p.owner_id, p.pending_inr)}
-                            className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
-                          >
-                            Settle ₹{p.pending_inr}
-                          </button>
+                          <div className="flex flex-wrap gap-1.5">
+                            {p.identity_status !== 'VERIFIED' && (
+                              <button
+                                onClick={() => handleVerifyOwnerKyc(p.owner_id, 'VERIFIED')}
+                                className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700"
+                              >
+                                Verify KYC
+                              </button>
+                            )}
+                            <button
+                              disabled={p.pending_inr <= 0}
+                              onClick={() => handleSettlePayout(p.owner_id, p.pending_inr)}
+                              className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+                            >
+                              Settle ₹{p.pending_inr}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}

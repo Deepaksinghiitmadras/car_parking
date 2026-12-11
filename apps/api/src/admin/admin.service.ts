@@ -140,14 +140,18 @@ export class AdminService {
         u.id AS owner_id,
         u.name AS owner_name,
         u.mobile AS owner_mobile,
+        op.identity_status,
+        op.payout_profile_reference,
+        op.address AS owner_address,
         COALESCE(SUM(b.parking_charge_inr), 0)::integer AS gross_inr,
         COALESCE(SUM(b.platform_fee_inr), 0)::integer AS fees_inr,
         COALESCE(SUM(b.owner_share_inr), 0)::integer AS earned_inr,
         COALESCE((SELECT SUM(p.net_inr) FROM payouts p WHERE p.owner_id = u.id AND p.status = 'PAID'), 0)::integer AS paid_inr
       FROM users u
       JOIN parking_spaces ps ON ps.owner_id = u.id
+      LEFT JOIN owner_profiles op ON op.user_id = u.id
       LEFT JOIN bookings b ON b.space_id = ps.id AND b.status IN ('CONFIRMED', 'CHECKED_IN', 'COMPLETED')
-      GROUP BY u.id, u.name, u.mobile
+      GROUP BY u.id, u.name, u.mobile, op.identity_status, op.payout_profile_reference, op.address
       ORDER BY earned_inr DESC
       `,
     );
@@ -155,6 +159,25 @@ export class AdminService {
       ...r,
       pending_inr: Math.max(0, r.earned_inr - r.paid_inr),
     }));
+  }
+
+  async verifyOwnerKyc(
+    adminId: string,
+    ownerId: string,
+    identityStatus: 'VERIFIED' | 'REJECTED',
+  ) {
+    await this.db.query(
+      `INSERT INTO owner_profiles (user_id, identity_status)
+       VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET identity_status = $2`,
+      [ownerId, identityStatus],
+    );
+    await this.db.query(
+      `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata)
+       VALUES ($1, 'OWNER_KYC_REVIEWED', 'USER', $2, $3)`,
+      [adminId, ownerId, JSON.stringify({ identityStatus })],
+    );
+    return { ownerId, identityStatus };
   }
 
   async settleOwnerPayout(adminId: string, ownerId: string, amountInr: number) {

@@ -21,6 +21,7 @@ export interface CreateHoldDto {
   vehicleType: VehicleType;
   promoCode?: string;
   includeEvCharging?: boolean;
+  isMonthlyPass?: boolean;
   idempotencyKey?: string;
 }
 
@@ -68,6 +69,7 @@ export class BookingsService {
     endAt: string,
     promoCode?: string,
     includeEvCharging = false,
+    isMonthlyPass = false,
   ): Promise<PriceBreakdown> {
     const start = new Date(startAt);
     const end = new Date(endAt);
@@ -89,7 +91,8 @@ export class BookingsService {
     const { hourly_rate_inr, commission_percent } = spaceRes.rows[0];
     const hours = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60)));
     const evAddonInr = includeEvCharging ? 40 : 0;
-    const parkingChargeInr = hours * hourly_rate_inr + evAddonInr;
+    const baseCharge = hours * hourly_rate_inr + evAddonInr;
+    const parkingChargeInr = isMonthlyPass ? Math.round(baseCharge * 0.75) : baseCharge;
     const platformFeeInr = Math.round((parkingChargeInr * commission_percent) / 100);
     const gstInr = Math.round(platformFeeInr * 0.18);
 
@@ -201,6 +204,7 @@ export class BookingsService {
       dto.endAt,
       dto.promoCode,
       Boolean(dto.includeEvCharging),
+      Boolean(dto.isMonthlyPass),
     );
     const bookingCode = `PS-BKG-${Math.floor(100000 + Math.random() * 900000)}`;
 

@@ -344,6 +344,7 @@ export default function HomePage() {
                       {h}h
                     </option>
                   ))}
+                  <option value={720}>30d Pass</option>
                 </select>
                 <select
                   value={vehicleType}
@@ -669,8 +670,15 @@ export default function HomePage() {
                   onClick={handleHoldAndPay}
                   className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700"
                 >
-                  Lock Slot (7 min Hold) & Proceed to Razorpay
+                  Lock Slot (7 min Hold) &amp; Proceed to Razorpay
                 </button>
+                <p className="text-center text-[11px] text-slate-500">
+                  By booking, you agree to our{' '}
+                  <a href="/legal" target="_blank" className="text-blue-600 underline">
+                    Terms &amp; Cancellation Policy
+                  </a>
+                  .
+                </p>
               </div>
             )}
 

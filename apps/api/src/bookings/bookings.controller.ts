@@ -23,6 +23,7 @@ export class BookingsController {
     @Query('endAt') endAt: string,
     @Query('promoCode') promoCode?: string,
     @Query('evCharging') evCharging?: string,
+    @Query('monthlyPass') monthlyPass?: string,
   ) {
     return this.bookingsService.quote(
       spaceId,
@@ -30,6 +31,7 @@ export class BookingsController {
       endAt,
       promoCode,
       evCharging === 'true',
+      monthlyPass === 'true',
     );
   }
 
