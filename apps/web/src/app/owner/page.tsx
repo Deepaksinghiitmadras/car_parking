@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Plus, CalendarPlus, Ban, ImagePlus, LocateFixed } from 'lucide-react';
+import { Plus, ImagePlus, LocateFixed } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { apiFetch, AuthUser } from '@/lib/api';
 
@@ -49,15 +49,18 @@ export default function OwnerPage() {
   const [photoUrl, setPhotoUrl] = useState('');
   const [showKyc, setShowKyc] = useState(false);
   const [kycAddress, setKycAddress] = useState('');
-  const [kycPayoutRef, setKycPayoutRef] = useState('');
+  const [kycAccountHolder, setKycAccountHolder] = useState('');
+  const [kycAccountNo, setKycAccountNo] = useState('');
+  const [kycIfsc, setKycIfsc] = useState('');
+  const [kycUpi, setKycUpi] = useState('');
   const [kycStatus, setKycStatus] = useState('PENDING');
   const [message, setMessage] = useState('');
   const [form, setForm] = useState({
     societyName: '',
     address: '',
-    locality: 'Sector 62',
+    locality: '',
     city: 'Noida',
-    pinCode: '201309',
+    pinCode: '',
     lat: 28.6279,
     lng: 77.3649,
     title: '',
@@ -66,7 +69,13 @@ export default function OwnerPage() {
     dimensions: '15ft x 8ft',
     accessInstructions: '',
     permissionDocUrl: '',
-    primaryPhotoUrl: '',
+    availableFrom: new Date().toISOString().slice(0, 16),
+    availableUntil: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 16),
+    photos: [] as {
+      storageUrl: string;
+      photoType: 'BAY' | 'ENTRY' | 'EXIT' | 'SURROUNDINGS';
+      isPrimary?: boolean;
+    }[],
     supportedVehicles: ['HATCHBACK', 'SEDAN', 'SUV'] as string[],
     facilities: ['CCTV', 'SECURITY_DESK'] as string[],
   });
@@ -92,8 +101,17 @@ export default function OwnerPage() {
       setPayoutSummary(p);
       if (prof) {
         setKycAddress(prof.address || '');
-        setKycPayoutRef(prof.payout_profile_reference || '');
+        const rawRef = prof.payout_profile_reference || '';
         setKycStatus(prof.identity_status || 'PENDING');
+        if (rawRef.includes('|')) {
+          const [holder, acc, ifsc, upi] = rawRef.split('|');
+          setKycAccountHolder(holder || '');
+          setKycAccountNo(acc || '');
+          setKycIfsc(ifsc || '');
+          setKycUpi(upi || '');
+        } else {
+          setKycUpi(rawRef);
+        }
       }
     } catch (e: unknown) {
       setMessage(e instanceof Error ? e.message : 'Unable to load owner data');
@@ -106,60 +124,122 @@ export default function OwnerPage() {
     }
   }, [user]);
 
-  async function handleFormPhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  async function uploadSingleFile(file: File): Promise<string> {
+    const res = await apiFetch<{
+      configured: boolean;
+      uploadUrl: string | null;
+      publicUrl: string | null;
+    }>('/spaces/upload-url', {
+      method: 'POST',
+      body: JSON.stringify({ filename: file.name, contentType: file.type || 'image/jpeg' }),
+    });
+
+    if (res.configured && res.uploadUrl && res.publicUrl) {
+      await fetch(res.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': file.type || 'image/jpeg' },
+        body: file,
+      });
+      return res.publicUrl;
+    }
+    return compressImageToDataUrl(file);
+  }
+
+  async function handleFormPhotoUpload(
+    photoType: 'BAY' | 'ENTRY' | 'EXIT' | 'SURROUNDINGS',
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const res = await apiFetch<{
-        configured: boolean;
-        uploadUrl: string | null;
-        publicUrl: string | null;
-      }>('/spaces/upload-url', {
-        method: 'POST',
-        body: JSON.stringify({ filename: file.name, contentType: file.type || 'image/jpeg' }),
+      const url = await uploadSingleFile(file);
+      setForm((prev) => {
+        const filtered = prev.photos.filter((p) => p.photoType !== photoType);
+        return {
+          ...prev,
+          photos: [
+            ...filtered,
+            { storageUrl: url, photoType, isPrimary: photoType === 'BAY' },
+          ],
+        };
       });
-
-      let finalUrl: string;
-      if (res.configured && res.uploadUrl && res.publicUrl) {
-        await fetch(res.uploadUrl, {
-          method: 'PUT',
-          headers: { 'Content-Type': file.type || 'image/jpeg' },
-          body: file,
-        });
-        finalUrl = res.publicUrl;
-      } else {
-        finalUrl = await compressImageToDataUrl(file);
-      }
-      setForm((prev) => ({ ...prev, primaryPhotoUrl: finalUrl }));
     } catch (err: unknown) {
       setMessage(err instanceof Error ? err.message : 'Photo upload failed');
     }
   }
 
   function handleDetectOwnerLocation() {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition((pos) => {
-      setForm((prev) => ({
-        ...prev,
-        lat: Number(pos.coords.latitude.toFixed(6)),
-        lng: Number(pos.coords.longitude.toFixed(6)),
-      }));
-      setMessage('Detected current GPS coordinates for your parking space.');
-    });
+    if (!navigator.geolocation) {
+      setMessage('Geolocation is not supported by your browser.');
+      return;
+    }
+    setMessage('Detecting your current location & address...');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        let address = '';
+        let locality = '';
+        let city = '';
+        let pinCode = '';
+        try {
+          const rev = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`,
+          );
+          if (rev.ok) {
+            const data = (await rev.json()) as {
+              display_name?: string;
+              address?: {
+                suburb?: string;
+                neighbourhood?: string;
+                city?: string;
+                town?: string;
+                state_district?: string;
+                postcode?: string;
+              };
+            };
+            address = data.display_name || '';
+            locality =
+              data.address?.suburb ||
+              data.address?.neighbourhood ||
+              data.address?.town ||
+              '';
+            city = data.address?.city || data.address?.state_district || '';
+            pinCode = data.address?.postcode || '';
+          }
+        } catch {
+          // keep lat/lng even if reverse geocode fails
+        }
+        setForm((prev) => ({
+          ...prev,
+          lat,
+          lng,
+          address: address || prev.address,
+          locality: locality || prev.locality,
+          city: city || prev.city,
+          pinCode: pinCode || prev.pinCode,
+        }));
+        setMessage('Location & address auto-filled! Please verify and complete bay details.');
+      },
+      () => {
+        setMessage('Location permission denied. Please enter your address manually.');
+      },
+    );
   }
 
   async function handleSaveKyc(e: React.FormEvent) {
     e.preventDefault();
+    const payoutRef = `${kycAccountHolder.trim()}|${kycAccountNo.trim()}|${kycIfsc.trim().toUpperCase()}|${kycUpi.trim()}`;
     await apiFetch('/auth/owner-profile', {
       method: 'PUT',
       body: JSON.stringify({
         address: kycAddress,
-        payoutProfileReference: kycPayoutRef,
+        payoutProfileReference: payoutRef,
       }),
     });
     setKycStatus('SUBMITTED');
     setShowKyc(false);
-    setMessage('Payout UPI/Bank details & KYC address saved!');
+    setMessage('Bank account & UPI payout details saved for weekly settlement!');
   }
 
   async function handleCreateSpace(e: React.FormEvent) {
@@ -170,11 +250,13 @@ export default function OwnerPage() {
         method: 'POST',
         body: JSON.stringify({
           ...form,
+          availableFrom: new Date(form.availableFrom).toISOString(),
+          availableUntil: new Date(form.availableUntil).toISOString(),
           submitForReview: true,
         }),
       });
       setShowAddForm(false);
-      setMessage('Space submitted for Admin approval!');
+      setMessage('Space & availability submitted for Admin approval!');
       loadOwnerData();
     } catch (err: unknown) {
       setMessage(err instanceof Error ? err.message : 'Failed to create space');
@@ -386,26 +468,63 @@ export default function OwnerPage() {
               </div>
             )}
 
+            {!kycAccountNo && !kycUpi && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                <span>
+                  <strong>Add your Bank Account or UPI ID</strong> to receive weekly payouts (80% owner share, settled after booking completion).
+                </span>
+                <button
+                  onClick={() => setShowKyc(true)}
+                  className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700"
+                >
+                  Add Bank / UPI Details
+                </button>
+              </div>
+            )}
+
             {showKyc && (
               <form
                 onSubmit={handleSaveKyc}
                 className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3"
               >
-                <h2 className="text-base font-bold text-slate-900">Owner Payout & KYC Details</h2>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Owner Bank Account &amp; UPI Payout Details</h2>
+                  <p className="text-xs text-slate-500">
+                    Payments from drivers are collected by Parking Spot via Razorpay and settled to your verified bank/UPI account weekly.
+                  </p>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
                     required
-                    placeholder="UPI ID or Bank A/C (e.g. rajesh@okicici)"
-                    value={kycPayoutRef}
-                    onChange={(e) => setKycPayoutRef(e.target.value)}
+                    placeholder="Account Holder Full Name"
+                    value={kycAccountHolder}
+                    onChange={(e) => setKycAccountHolder(e.target.value)}
                     className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    placeholder="UPI ID (e.g. rajesh@okicici)"
+                    value={kycUpi}
+                    onChange={(e) => setKycUpi(e.target.value)}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    placeholder="Bank Account Number"
+                    value={kycAccountNo}
+                    onChange={(e) => setKycAccountNo(e.target.value)}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    placeholder="IFSC Code (e.g. HDFC0001234)"
+                    value={kycIfsc}
+                    onChange={(e) => setKycIfsc(e.target.value)}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase"
                   />
                   <input
                     required
                     placeholder="Residential / Society Address"
                     value={kycAddress}
                     onChange={(e) => setKycAddress(e.target.value)}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="sm:col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
                 <div className="flex justify-end gap-2">
@@ -420,7 +539,7 @@ export default function OwnerPage() {
                     type="submit"
                     className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
                   >
-                    Save Payout Profile
+                    Save Bank &amp; Payout Profile
                   </button>
                 </div>
               </form>
@@ -431,9 +550,18 @@ export default function OwnerPage() {
                 onSubmit={handleCreateSpace}
                 className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm grid grid-cols-1 sm:grid-cols-2 gap-4"
               >
-                <h2 className="sm:col-span-2 text-lg font-bold text-slate-900">
-                  Submit New Parking Space for Admin Review
-                </h2>
+                <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-bold text-slate-900">
+                    Submit New Parking Space for Admin Review
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={handleDetectOwnerLocation}
+                    className="flex items-center gap-1.5 rounded-xl bg-blue-50 border border-blue-200 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                  >
+                    <LocateFixed className="h-4 w-4" /> Detect My Location &amp; Auto-Fill Address
+                  </button>
+                </div>
                 <input
                   required
                   placeholder="Listing Title (e.g. Covered Basement Bay B1-22)"
@@ -511,23 +639,72 @@ export default function OwnerPage() {
                   </button>
                 </div>
 
-                <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Upload Parking Bay Photo
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFormPhotoUpload}
-                    className="block w-full text-xs text-slate-600 file:mr-2 file:rounded-lg file:border-0 file:bg-blue-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
-                  />
-                  {form.primaryPhotoUrl && (
-                    <img
-                      src={form.primaryPhotoUrl}
-                      alt="Bay preview"
-                      className="h-28 w-44 rounded-lg object-cover border border-slate-200"
+                <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Available From
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={form.availableFrom}
+                      onChange={(e) => setForm({ ...form, availableFrom: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
                     />
-                  )}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Available Until (Expiry)
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={form.availableUntil}
+                      onChange={(e) => setForm({ ...form, availableUntil: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800">
+                      Upload 3–4 Photos (Bay, Entry Gate, Exit Route, Surroundings)
+                    </label>
+                    <p className="text-[11px] text-slate-500">
+                      Clear multi-angle photos speed up Admin approval and help earn a higher hourly rate.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {(
+                      [
+                        { type: 'BAY', label: '1. Parking Bay (Primary)' },
+                        { type: 'ENTRY', label: '2. Entry Gate / Ramp' },
+                        { type: 'EXIT', label: '3. Exit Route' },
+                        { type: 'SURROUNDINGS', label: '4. Surroundings (Optional)' },
+                      ] as const
+                    ).map((slot) => {
+                      const existing = form.photos.find((p) => p.photoType === slot.type);
+                      return (
+                        <div key={slot.type} className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-1.5">
+                          <span className="block text-[11px] font-semibold text-slate-700">
+                            {slot.label}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => handleFormPhotoUpload(slot.type, e)}
+                            className="block w-full text-[11px] text-slate-600 file:mr-2 file:rounded-md file:border-0 file:bg-blue-50 file:px-2.5 file:py-1 file:text-[11px] file:font-semibold file:text-blue-700"
+                          />
+                          {existing && (
+                            <img
+                              src={existing.storageUrl}
+                              alt={slot.label}
+                              className="h-20 w-full rounded-md object-cover border border-slate-100"
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div className="sm:col-span-2 flex flex-wrap gap-3 text-xs">
@@ -621,22 +798,10 @@ export default function OwnerPage() {
                     </p>
                     <div className="mt-4 flex flex-wrap gap-2">
                       <button
-                        onClick={() => quickAddAvailability(s.id)}
-                        className="flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
-                      >
-                        <CalendarPlus className="h-3.5 w-3.5" /> +7d Availability
-                      </button>
-                      <button
-                        onClick={() => quickBlockOut(s.id)}
-                        className="flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-100"
-                      >
-                        <Ban className="h-3.5 w-3.5" /> Block 4h Tomorrow
-                      </button>
-                      <button
                         onClick={() => setManagingSpace(s)}
                         className="flex items-center gap-1 rounded-lg bg-blue-50 border border-blue-200 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                       >
-                        <ImagePlus className="h-3.5 w-3.5" /> Calendar & Photos
+                        <ImagePlus className="h-3.5 w-3.5" /> Manage Availability &amp; Photos
                       </button>
                       {(s.status === 'APPROVED' || s.status === 'PAUSED') && (
                         <button

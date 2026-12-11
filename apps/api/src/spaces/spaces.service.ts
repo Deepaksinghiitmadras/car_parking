@@ -40,6 +40,13 @@ export interface CreateSpaceDto {
   accessInstructions?: string;
   permissionDocUrl?: string;
   primaryPhotoUrl?: string;
+  photos?: {
+    storageUrl: string;
+    photoType: 'BAY' | 'ENTRY' | 'EXIT' | 'SURROUNDINGS';
+    isPrimary?: boolean;
+  }[];
+  availableFrom?: string;
+  availableUntil?: string;
   submitForReview?: boolean;
 }
 
@@ -309,12 +316,34 @@ export class SpacesService {
         ],
       );
 
-      if (dto.primaryPhotoUrl && dto.primaryPhotoUrl.trim()) {
+      if (dto.photos && dto.photos.length > 0) {
+        for (let i = 0; i < dto.photos.length; i++) {
+          const ph = dto.photos[i];
+          if (!ph.storageUrl?.trim()) continue;
+          await client.query(
+            `INSERT INTO parking_photos (space_id, storage_url, photo_type, is_primary)
+             VALUES ($1, $2, $3, $4)`,
+            [spaceRes.rows[0].id, ph.storageUrl.trim(), ph.photoType || 'BAY', Boolean(ph.isPrimary ?? i === 0)],
+          );
+        }
+      } else if (dto.primaryPhotoUrl && dto.primaryPhotoUrl.trim()) {
         await client.query(
           `INSERT INTO parking_photos (space_id, storage_url, photo_type, is_primary)
            VALUES ($1, $2, 'BAY', TRUE)`,
           [spaceRes.rows[0].id, dto.primaryPhotoUrl.trim()],
         );
+      }
+
+      if (dto.availableFrom && dto.availableUntil) {
+        const from = new Date(dto.availableFrom);
+        const until = new Date(dto.availableUntil);
+        if (!Number.isNaN(from.getTime()) && !Number.isNaN(until.getTime()) && until > from) {
+          await client.query(
+            `INSERT INTO availability_windows (space_id, start_at, end_at, status)
+             VALUES ($1, $2, $3, 'ACTIVE')`,
+            [spaceRes.rows[0].id, from.toISOString(), until.toISOString()],
+          );
+        }
       }
 
       await client.query(

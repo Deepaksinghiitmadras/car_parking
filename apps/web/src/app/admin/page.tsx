@@ -367,13 +367,17 @@ export default function AdminPage() {
                         <td className="px-4 py-3">
                           <div className="flex items-start gap-3">
                             {s.photos && s.photos.length > 0 ? (
-                              <a href={s.photos[0].storage_url} target="_blank" rel="noreferrer">
-                                <img
-                                  src={s.photos[0].storage_url}
-                                  alt={s.title}
-                                  className="h-14 w-20 rounded-lg object-cover border border-slate-200 shrink-0"
-                                />
-                              </a>
+                              <div className="flex gap-1 shrink-0">
+                                {s.photos.slice(0, 4).map((ph) => (
+                                  <a key={ph.id} href={ph.storage_url} target="_blank" rel="noreferrer" title={ph.photo_type}>
+                                    <img
+                                      src={ph.storage_url}
+                                      alt={ph.photo_type}
+                                      className="h-14 w-14 rounded-lg object-cover border border-slate-200"
+                                    />
+                                  </a>
+                                ))}
+                              </div>
                             ) : (
                               <div className="flex h-14 w-20 items-center justify-center rounded-lg bg-slate-100 text-[10px] text-slate-400 shrink-0">
                                 No photo
