@@ -118,6 +118,31 @@ export class AuthService {
     return { accessToken, user };
   }
 
+  async adminLogin(identifier: string, passcode: string) {
+    const expectedPasscode =
+      process.env.ADMIN_PASSCODE ||
+      (process.env.NODE_ENV !== 'production' ? 'parkingspot-admin-2026' : '');
+    if (!expectedPasscode || passcode !== expectedPasscode) {
+      throw new UnauthorizedException('Invalid admin credentials');
+    }
+    const res = await this.db.query<UserRow>(
+      `SELECT id, role, name, mobile, email FROM users
+       WHERE role = 'ADMIN' AND (mobile = $1 OR email = $1)
+       LIMIT 1`,
+      [identifier.trim()],
+    );
+    if (res.rows.length === 0) {
+      throw new UnauthorizedException('Admin account not found');
+    }
+    const user = res.rows[0];
+    const accessToken = await this.jwtService.signAsync({
+      sub: user.id,
+      role: user.role,
+      mobile: user.mobile,
+    });
+    return { accessToken, user };
+  }
+
   async getMe(userId: string) {
     const res = await this.db.query<UserRow>(
       'SELECT id, role, name, mobile, email FROM users WHERE id = $1',

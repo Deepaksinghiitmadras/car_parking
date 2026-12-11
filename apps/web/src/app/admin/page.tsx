@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
-import { apiFetch, AuthUser } from '@/lib/api';
+import { apiFetch, AuthUser, saveAuth } from '@/lib/api';
 
 interface AdminSpace {
   id: string;
@@ -99,7 +99,24 @@ export default function AdminPage() {
   const [tickets, setTickets] = useState<AdminTicket[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [rateOverrides, setRateOverrides] = useState<Record<string, number>>({});
+  const [adminIdentifier, setAdminIdentifier] = useState('ops@parkingspot.in');
+  const [adminPasscode, setAdminPasscode] = useState('');
   const [message, setMessage] = useState('');
+
+  async function handleAdminSignIn(e: React.FormEvent) {
+    e.preventDefault();
+    setMessage('');
+    try {
+      const res = await apiFetch<{ accessToken: string; user: AuthUser }>('/auth/admin-login', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: adminIdentifier, passcode: adminPasscode }),
+      });
+      saveAuth(res.accessToken, res.user);
+      setUser(res.user);
+    } catch (err: unknown) {
+      setMessage(err instanceof Error ? err.message : 'Admin sign-in failed');
+    }
+  }
 
   async function loadAdmin() {
     try {
@@ -237,9 +254,46 @@ export default function AdminPage() {
         <h1 className="text-2xl font-bold text-slate-900 mb-6">Admin & Operations Panel</h1>
 
         {!user || user.role !== 'ADMIN' ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-600">
-            Sign in using the <strong>Admin Ops</strong> demo account (top-right Sign In) to manage approvals, pricing, and reconciliation.
-          </div>
+          <form
+            onSubmit={handleAdminSignIn}
+            className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4"
+          >
+            <h2 className="text-lg font-bold text-slate-900">Internal Operations Sign-In</h2>
+            <p className="text-xs text-slate-500">
+              Restricted to Parking Spot operations team. Public users cannot access this portal.
+            </p>
+            {message && <p className="text-xs text-red-600">{message}</p>}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Admin Email or Mobile
+              </label>
+              <input
+                required
+                value={adminIdentifier}
+                onChange={(e) => setAdminIdentifier(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Admin Passcode
+              </label>
+              <input
+                required
+                type="password"
+                value={adminPasscode}
+                onChange={(e) => setAdminPasscode(e.target.value)}
+                placeholder="Enter ADMIN_PASSCODE"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+            >
+              Sign In to Admin Ops
+            </button>
+          </form>
         ) : (
           <div className="space-y-6">
             {message && (

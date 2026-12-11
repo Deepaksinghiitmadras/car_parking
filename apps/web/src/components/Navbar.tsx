@@ -8,13 +8,13 @@ import { apiFetch, AuthUser, clearAuth, getStoredUser, saveAuth } from '@/lib/ap
 export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null) => void }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [showModal, setShowModal] = useState(false);
-  const [mobile, setMobile] = useState('+919999900003');
+  const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
-  const [otp, setOtp] = useState('123456');
+  const [otp, setOtp] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState<'CUSTOMER' | 'OWNER' | 'GUARD'>('CUSTOMER');
   const [otpSent, setOtpSent] = useState(false);
-  const enableDemo = process.env.NEXT_PUBLIC_ENABLE_DEMO !== 'false';
+  const enableDemo = process.env.NEXT_PUBLIC_ENABLE_DEMO === 'true';
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [notifications, setNotifications] = useState<
@@ -217,12 +217,6 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                   >
                     Security Guard
                   </button>
-                  <button
-                    onClick={() => handleVerifyOtp('+919999900001')}
-                    className="rounded-md bg-white border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
-                  >
-                    Admin Ops
-                  </button>
                 </div>
               </div>
             )}
@@ -287,10 +281,13 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
               ) : (
                 <>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Enter OTP (Mock: 123456)</label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Enter 6-Digit OTP
+                    </label>
                     <input
                       value={otp}
                       onChange={(e) => setOtp(e.target.value)}
+                      placeholder="6-digit code"
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>

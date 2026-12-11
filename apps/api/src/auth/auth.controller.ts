@@ -19,6 +19,11 @@ export class AuthController {
     return this.authService.verifyOtp(body.mobile, body.otp, body.name, body.role);
   }
 
+  @Post('admin-login')
+  adminLogin(@Body() body: { identifier: string; passcode: string }) {
+    return this.authService.adminLogin(body.identifier, body.passcode);
+  }
+
   @UseGuards(JwtAuthGuard)
   @Get('me')
   getMe(@Req() req: { user: { sub: string } }) {
