@@ -9,10 +9,12 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
   const [user, setUser] = useState<AuthUser | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [mobile, setMobile] = useState('+919999900003');
+  const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('123456');
   const [name, setName] = useState('');
-  const [role, setRole] = useState<'CUSTOMER' | 'OWNER'>('CUSTOMER');
+  const [role, setRole] = useState<'CUSTOMER' | 'OWNER' | 'GUARD'>('CUSTOMER');
   const [otpSent, setOtpSent] = useState(false);
+  const enableDemo = process.env.NEXT_PUBLIC_ENABLE_DEMO !== 'false';
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [notifications, setNotifications] = useState<
@@ -49,7 +51,7 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
     try {
       await apiFetch('/auth/request-otp', {
         method: 'POST',
-        body: JSON.stringify({ mobile }),
+        body: JSON.stringify({ mobile, email: email.trim() || undefined }),
       });
       setOtpSent(true);
     } catch (e: unknown) {
@@ -67,7 +69,7 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
         method: 'POST',
         body: JSON.stringify({
           mobile: customMobile || mobile,
-          otp: '123456',
+          otp: customMobile ? '123456' : otp,
           name: name || undefined,
           role,
         }),
@@ -117,15 +119,15 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
               </Link>
             )}
             {user?.role === 'ADMIN' && (
-              <>
-                <Link href="/admin" className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
-                  <ShieldCheck className="h-4 w-4" />
-                  <span className="hidden sm:inline">Admin</span>
-                </Link>
-                <Link href="/guard" className="rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
-                  <span className="hidden sm:inline">Guard Gate</span>
-                </Link>
-              </>
+              <Link href="/admin" className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
+                <ShieldCheck className="h-4 w-4" />
+                <span className="hidden sm:inline">Admin</span>
+              </Link>
+            )}
+            {(user?.role === 'GUARD' || user?.role === 'ADMIN') && (
+              <Link href="/guard" className="rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
+                <span className="hidden sm:inline">Guard Gate</span>
+              </Link>
             )}
 
             {user ? (
@@ -193,29 +195,37 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
               </button>
             </div>
 
-            <div className="mb-4 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
-              <p className="font-semibold mb-1.5">Quick Demo Accounts (Dev OTP: 123456):</p>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  onClick={() => handleVerifyOtp('+919999900003')}
-                  className="rounded-md bg-white border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
-                >
-                  Customer
-                </button>
-                <button
-                  onClick={() => handleVerifyOtp('+919999900002')}
-                  className="rounded-md bg-white border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
-                >
-                  Space Owner
-                </button>
-                <button
-                  onClick={() => handleVerifyOtp('+919999900001')}
-                  className="rounded-md bg-white border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
-                >
-                  Admin Ops
-                </button>
+            {enableDemo && (
+              <div className="mb-4 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
+                <p className="font-semibold mb-1.5">Quick Demo Accounts (Dev OTP: 123456):</p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    onClick={() => handleVerifyOtp('+919999900003')}
+                    className="rounded-md bg-white border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
+                  >
+                    Customer
+                  </button>
+                  <button
+                    onClick={() => handleVerifyOtp('+919999900002')}
+                    className="rounded-md bg-white border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
+                  >
+                    Space Owner
+                  </button>
+                  <button
+                    onClick={() => handleVerifyOtp('+919999900004')}
+                    className="rounded-md bg-white border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
+                  >
+                    Security Guard
+                  </button>
+                  <button
+                    onClick={() => handleVerifyOtp('+919999900001')}
+                    className="rounded-md bg-white border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
+                  >
+                    Admin Ops
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="space-y-3">
               <div>
@@ -225,6 +235,19 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                   onChange={(e) => setMobile(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   placeholder="+919876543210"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Email (for Email OTP via Resend)
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="you@example.com"
                 />
               </div>
 
@@ -244,11 +267,12 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Role</label>
                       <select
                         value={role}
-                        onChange={(e) => setRole(e.target.value as 'CUSTOMER' | 'OWNER')}
+                        onChange={(e) => setRole(e.target.value as 'CUSTOMER' | 'OWNER' | 'GUARD')}
                         className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                       >
                         <option value="CUSTOMER">Driver / Customer</option>
                         <option value="OWNER">Parking Owner</option>
+                        <option value="GUARD">Security Guard</option>
                       </select>
                     </div>
                   </div>

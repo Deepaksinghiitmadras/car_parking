@@ -82,7 +82,8 @@ export class AuthService {
     if (existing.rows.length > 0) {
       user = existing.rows[0];
     } else {
-      const assignedRole: UserRole = role === 'OWNER' ? 'OWNER' : 'CUSTOMER';
+      const assignedRole: UserRole =
+        role === 'OWNER' || role === 'GUARD' ? role : 'CUSTOMER';
       const inserted = await this.db.query<UserRow>(
         `INSERT INTO users (role, name, mobile)
          VALUES ($1, $2, $3)

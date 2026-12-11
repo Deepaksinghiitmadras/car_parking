@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
+import { ScheduleModule } from '@nestjs/schedule';
 import { DatabaseService } from './db/database.service';
 import { RedisService } from './redis/redis.service';
 import { AuthController } from './auth/auth.controller';
@@ -18,6 +19,7 @@ import { NotificationsController } from './notifications/notifications.controlle
 
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
     JwtModule.register({
       global: true,
       secret: process.env.JWT_SECRET || 'dev-parkingspot-secret',

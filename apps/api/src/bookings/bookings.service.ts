@@ -7,6 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import Razorpay from 'razorpay';
 import { DatabaseService } from '../db/database.service';
 import { RedisService } from '../redis/redis.service';
@@ -37,6 +38,27 @@ export class BookingsService {
         key_id: process.env.RAZORPAY_KEY_ID,
         key_secret: process.env.RAZORPAY_KEY_SECRET,
       });
+    }
+  }
+
+  @Cron(CronExpression.EVERY_MINUTE)
+  async cleanupExpiredHoldsAndCompletedBookings() {
+    try {
+      const expired = await this.db.query(
+        `UPDATE bookings SET status = 'EXPIRED', updated_at = NOW()
+         WHERE status = 'HOLD' AND hold_expires_at < NOW()`,
+      );
+      const completed = await this.db.query(
+        `UPDATE bookings SET status = 'COMPLETED', updated_at = NOW()
+         WHERE status IN ('CONFIRMED', 'CHECKED_IN') AND end_at < NOW()`,
+      );
+      if ((expired.rowCount || 0) > 0 || (completed.rowCount || 0) > 0) {
+        this.logger.log(
+          `Cron lifecycle: expired ${expired.rowCount} holds, completed ${completed.rowCount} bookings`,
+        );
+      }
+    } catch (err) {
+      this.logger.warn('Cron lifecycle check skipped', err);
     }
   }
 

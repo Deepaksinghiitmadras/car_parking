@@ -47,7 +47,7 @@ export interface CreateSpaceDto {
 export class SpacesService {
   constructor(private readonly db: DatabaseService) {}
 
-  async searchSpaces(query: SearchSpacesQuery) {
+  async searchSpaces(query: SearchSpacesQuery): Promise<Record<string, unknown>[]> {
     const params: unknown[] = [];
     const conditions: string[] = [
       `ps.status = 'APPROVED'`,
@@ -179,7 +179,40 @@ export class SpacesService {
     `;
 
     const res = await this.db.query(sql, params);
+    if (
+      res.rows.length === 0 &&
+      query.q &&
+      query.q.trim() &&
+      query.lat === undefined &&
+      query.lng === undefined
+    ) {
+      const geo = await this.geocodePlace(query.q.trim());
+      if (geo) {
+        return this.searchSpaces({
+          ...query,
+          q: undefined,
+          lat: geo.lat,
+          lng: geo.lng,
+          radiusKm: query.radiusKm || 15,
+        });
+      }
+    }
     return res.rows;
+  }
+
+  private async geocodePlace(place: string): Promise<{ lat: number; lng: number } | null> {
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=${encodeURIComponent(place)}`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'ParkingSpotApp/1.0 (https://cityparking.vercel.app)' },
+      });
+      if (!res.ok) return null;
+      const items = (await res.json()) as { lat: string; lon: string }[];
+      if (items.length === 0) return null;
+      return { lat: Number(items[0].lat), lng: Number(items[0].lon) };
+    } catch {
+      return null;
+    }
   }
 
   async getSpaceById(id: string) {
