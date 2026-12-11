@@ -31,6 +31,8 @@ interface CustomerBooking {
   total_inr: number;
   qr_token: string | null;
   access_instructions: string | null;
+  lat?: number;
+  lng?: number;
 }
 
 interface SupportTicket {
@@ -338,6 +340,16 @@ export default function BookingsPage() {
                       >
                         Download Receipt
                       </button>
+                    )}
+                    {b.status === 'CONFIRMED' && b.lat && b.lng && (
+                      <a
+                        href={`https://www.google.com/maps/dir/?api=1&destination=${b.lat},${b.lng}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 text-center"
+                      >
+                        Directions
+                      </a>
                     )}
                   </div>
                 </div>

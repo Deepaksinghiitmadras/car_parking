@@ -1,4 +1,4 @@
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { DatabaseService } from '../db/database.service';
 import { RedisService } from '../redis/redis.service';
@@ -24,6 +24,16 @@ export class AuthService {
 
   async requestOtp(mobile: string, email?: string) {
     const normalized = mobile.trim();
+    const rateKey = `otp_rate:${normalized}`;
+    const existingCount = Number((await this.redis.getValue(rateKey)) || '0');
+    if (existingCount >= 5) {
+      throw new HttpException(
+        'Too many OTP requests. Please wait a few minutes.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    await this.redis.setValue(rateKey, String(existingCount + 1), 300);
+
     const provider = process.env.OTP_PROVIDER || 'mock';
     const otp =
       provider === 'mock'

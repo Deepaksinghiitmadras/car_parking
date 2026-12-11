@@ -172,6 +172,43 @@ export default function AdminPage() {
     loadAdmin();
   }
 
+  function handleExportBookingsCsv() {
+    const header = [
+      'BookingCode',
+      'Space',
+      'Customer',
+      'Mobile',
+      'Status',
+      'TotalINR',
+      'PlatformFeeINR',
+      'OwnerShareINR',
+      'PaymentStatus',
+      'RazorpayPaymentId',
+    ];
+    const rows = bookings.map((b) =>
+      [
+        b.booking_code,
+        `"${b.space_title.replace(/"/g, '""')}"`,
+        `"${b.customer_name.replace(/"/g, '""')}"`,
+        b.customer_mobile,
+        b.status,
+        b.total_inr,
+        b.platform_fee_inr,
+        b.owner_share_inr,
+        b.payment_status || 'PENDING',
+        b.razorpay_payment_id || '',
+      ].join(','),
+    );
+    const csv = [header.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `parkingspot-bookings-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function handleResolveTicket(id: string) {
     await apiFetch(`/support/${id}/resolve`, {
       method: 'PATCH',
@@ -356,7 +393,16 @@ export default function AdminPage() {
             )}
 
             {tab === 'BOOKINGS' && (
-              <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+              <div className="space-y-3">
+                <div className="flex justify-end">
+                  <button
+                    onClick={handleExportBookingsCsv}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Export Bookings CSV
+                  </button>
+                </div>
+                <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                     <tr>
@@ -392,6 +438,7 @@ export default function AdminPage() {
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             )}
 

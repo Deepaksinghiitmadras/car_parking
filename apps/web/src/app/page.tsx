@@ -141,8 +141,9 @@ export default function HomePage() {
     setError('');
     try {
       const { startAt, endAt } = computeWindow();
+      const isMonthly = durationHours === 720;
       const q = await apiFetch<PriceBreakdown>(
-        `/bookings/quote?spaceId=${space.id}&startAt=${encodeURIComponent(startAt)}&endAt=${encodeURIComponent(endAt)}${promoCode ? `&promoCode=${encodeURIComponent(promoCode)}` : ''}${includeEvCharging ? '&evCharging=true' : ''}`,
+        `/bookings/quote?spaceId=${space.id}&startAt=${encodeURIComponent(startAt)}&endAt=${encodeURIComponent(endAt)}${promoCode ? `&promoCode=${encodeURIComponent(promoCode)}` : ''}${includeEvCharging ? '&evCharging=true' : ''}${isMonthly ? '&monthlyPass=true' : ''}`,
       );
       setQuote(q);
       if (getStoredUser()) {
@@ -182,6 +183,7 @@ export default function HomePage() {
           vehicleType,
           promoCode: promoCode.trim() || undefined,
           includeEvCharging,
+          isMonthlyPass: durationHours === 720,
         }),
       });
       setHoldData(res);
