@@ -406,6 +406,42 @@ export class SpacesService {
   }
 
   async getUploadUrl(filename: string, contentType: string) {
+    const safeName = `${Date.now()}-${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const key = `uploads/${safeName}`;
+
+    // 1. Prefer Supabase Storage if configured (1 GB free, no card required)
+    const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/+$/, '');
+    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const supabaseBucket = process.env.SUPABASE_STORAGE_BUCKET || 'parkingspot-media';
+
+    if (supabaseUrl && supabaseKey) {
+      const signRes = await fetch(
+        `${supabaseUrl}/storage/v1/object/upload/sign/${supabaseBucket}/${key}`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${supabaseKey}`,
+            apikey: supabaseKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({}),
+        },
+      );
+      if (signRes.ok) {
+        const data = (await signRes.json()) as { url: string };
+        const uploadUrl = data.url.startsWith('http')
+          ? data.url
+          : `${supabaseUrl}/storage/v1${data.url.startsWith('/') ? '' : '/'}${data.url}`;
+        return {
+          configured: true,
+          provider: 'supabase',
+          uploadUrl,
+          publicUrl: `${supabaseUrl}/storage/v1/object/public/${supabaseBucket}/${key}`,
+        };
+      }
+    }
+
+    // 2. Fallback to Cloudflare R2 if configured
     const accountId = process.env.R2_ACCOUNT_ID;
     const accessKeyId = process.env.R2_ACCESS_KEY_ID;
     const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
@@ -421,7 +457,6 @@ export class SpacesService {
       credentials: { accessKeyId, secretAccessKey },
     });
 
-    const key = `uploads/${Date.now()}-${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
     const command = new PutObjectCommand({
       Bucket: bucket,
       Key: key,
@@ -431,6 +466,7 @@ export class SpacesService {
     const publicBase = process.env.R2_PUBLIC_URL || `https://${bucket}.${accountId}.r2.dev`;
     return {
       configured: true,
+      provider: 'r2',
       uploadUrl,
       publicUrl: `${publicBase}/${key}`,
     };

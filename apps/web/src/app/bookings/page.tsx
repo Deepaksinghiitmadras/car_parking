@@ -51,6 +51,7 @@ export default function BookingsPage() {
   const [supportBookingId, setSupportBookingId] = useState<string | null>(null);
   const [ticketCategory, setTicketCategory] = useState('ACCESS_FAILURE');
   const [ticketDesc, setTicketDesc] = useState('');
+  const [infoMessage, setInfoMessage] = useState('');
   const [newVehicle, setNewVehicle] = useState({
     registrationNumber: '',
     make: '',
@@ -100,7 +101,15 @@ export default function BookingsPage() {
 
   async function handleCancel(id: string) {
     try {
-      await apiFetch(`/bookings/${id}/cancel`, { method: 'POST' });
+      const res = await apiFetch<{ refundAmountInr?: number; refundPercent?: number }>(
+        `/bookings/${id}/cancel`,
+        { method: 'POST' },
+      );
+      setInfoMessage(
+        res.refundAmountInr && res.refundAmountInr > 0
+          ? `Booking cancelled. ₹${res.refundAmountInr} (${res.refundPercent}%) refund initiated.`
+          : 'Booking cancelled.',
+      );
       loadBookings();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Cancel failed');
@@ -241,6 +250,11 @@ export default function BookingsPage() {
 
             <div className="space-y-4">
             {error && <p className="text-sm text-red-600">{error}</p>}
+            {infoMessage && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+                {infoMessage}
+              </div>
+            )}
             {bookings.length === 0 ? (
               <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-500">
                 No bookings yet. Search for a parking space on the home page!

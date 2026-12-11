@@ -516,15 +516,21 @@ export class BookingsService {
         id: string;
         booking_code: string;
         status: string;
+        start_at: string;
       }>(
         `UPDATE bookings SET status = 'CANCELLED', updated_at = NOW()
          WHERE id = $1 AND customer_id = $2 AND status IN ('HOLD', 'CONFIRMED')
-         RETURNING id, booking_code, status`,
+         RETURNING id, booking_code, status, start_at`,
         [bookingId, userId],
       );
       if (bRes.rows.length === 0) {
         throw new NotFoundException('Cancellable booking not found');
       }
+
+      const hoursUntilStart =
+        (new Date(bRes.rows[0].start_at).getTime() - Date.now()) / (1000 * 60 * 60);
+      const refundPercent = hoursUntilStart >= 2 ? 100 : hoursUntilStart > 0 ? 50 : 0;
+      let refundAmountInr = 0;
 
       const payRes = await client.query<{
         id: string;
@@ -538,11 +544,18 @@ export class BookingsService {
 
       if (payRes.rows.length > 0 && payRes.rows[0].status === 'CAPTURED') {
         const pay = payRes.rows[0];
-        let refundRef = `rfnd_dev_${Date.now()}`;
-        if (this.razorpay && pay.razorpay_payment_id && !pay.razorpay_payment_id.startsWith('pay_dev_')) {
+        refundAmountInr = Math.round((pay.amount_inr * refundPercent) / 100);
+        let refundRef =
+          refundAmountInr > 0 ? `rfnd_dev_${Date.now()}` : 'NO_REFUND_LATE_CANCEL';
+        if (
+          refundAmountInr > 0 &&
+          this.razorpay &&
+          pay.razorpay_payment_id &&
+          !pay.razorpay_payment_id.startsWith('pay_dev_')
+        ) {
           try {
             const refund = await this.razorpay.payments.refund(pay.razorpay_payment_id, {
-              amount: pay.amount_inr * 100,
+              amount: refundAmountInr * 100,
             });
             refundRef = refund.id;
           } catch (err) {
@@ -550,18 +563,26 @@ export class BookingsService {
           }
         }
         await client.query(
-          `UPDATE payments SET status = 'REFUNDED', refund_reference = $2, updated_at = NOW() WHERE id = $1`,
-          [pay.id, refundRef],
+          `UPDATE payments SET status = $2, refund_reference = $3, updated_at = NOW() WHERE id = $1`,
+          [pay.id, refundAmountInr > 0 ? 'REFUNDED' : 'CAPTURED', refundRef],
         );
       }
 
       await client.query(
         `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata)
          VALUES ($1, 'BOOKING_CANCELLED', 'BOOKING', $2, $3)`,
-        [userId, bookingId, JSON.stringify({ bookingCode: bRes.rows[0].booking_code })],
+        [
+          userId,
+          bookingId,
+          JSON.stringify({
+            bookingCode: bRes.rows[0].booking_code,
+            refundPercent,
+            refundAmountInr,
+          }),
+        ],
       );
 
-      return bRes.rows[0];
+      return { ...bRes.rows[0], refundPercent, refundAmountInr };
     });
   }
 

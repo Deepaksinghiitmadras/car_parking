@@ -118,4 +118,32 @@ export class AuthService {
     }
     return res.rows[0];
   }
+
+  async getOwnerProfile(userId: string) {
+    const res = await this.db.query(
+      `SELECT op.*, u.name, u.mobile, u.email
+       FROM users u
+       LEFT JOIN owner_profiles op ON op.user_id = u.id
+       WHERE u.id = $1`,
+      [userId],
+    );
+    return res.rows[0] || null;
+  }
+
+  async updateOwnerProfile(
+    userId: string,
+    body: { address?: string; payoutProfileReference?: string },
+  ) {
+    const res = await this.db.query(
+      `INSERT INTO owner_profiles (user_id, address, identity_status, payout_profile_reference)
+       VALUES ($1, $2, 'SUBMITTED', $3)
+       ON CONFLICT (user_id) DO UPDATE SET
+         address = COALESCE($2, owner_profiles.address),
+         payout_profile_reference = COALESCE($3, owner_profiles.payout_profile_reference),
+         identity_status = 'SUBMITTED'
+       RETURNING *`,
+      [userId, body.address?.trim() || null, body.payoutProfileReference?.trim() || null],
+    );
+    return res.rows[0];
+  }
 }

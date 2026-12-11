@@ -47,6 +47,10 @@ export default function OwnerPage() {
   const [availEnd, setAvailEnd] = useState(() => new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16));
   const [blockReason, setBlockReason] = useState('Personal use');
   const [photoUrl, setPhotoUrl] = useState('');
+  const [showKyc, setShowKyc] = useState(false);
+  const [kycAddress, setKycAddress] = useState('');
+  const [kycPayoutRef, setKycPayoutRef] = useState('');
+  const [kycStatus, setKycStatus] = useState('PENDING');
   const [message, setMessage] = useState('');
   const [form, setForm] = useState({
     societyName: '',
@@ -69,7 +73,7 @@ export default function OwnerPage() {
 
   async function loadOwnerData() {
     try {
-      const [s, b, p] = await Promise.all([
+      const [s, b, p, prof] = await Promise.all([
         apiFetch<OwnerSpace[]>('/spaces/owner/my-spaces'),
         apiFetch<OwnerBooking[]>('/bookings/owner'),
         apiFetch<{
@@ -79,10 +83,18 @@ export default function OwnerPage() {
           paidInr: number;
           pendingInr: number;
         }>('/bookings/owner/payouts'),
+        apiFetch<{ address?: string; payout_profile_reference?: string; identity_status?: string }>(
+          '/auth/owner-profile',
+        ),
       ]);
       setSpaces(s);
       setBookings(b);
       setPayoutSummary(p);
+      if (prof) {
+        setKycAddress(prof.address || '');
+        setKycPayoutRef(prof.payout_profile_reference || '');
+        setKycStatus(prof.identity_status || 'PENDING');
+      }
     } catch (e: unknown) {
       setMessage(e instanceof Error ? e.message : 'Unable to load owner data');
     }
@@ -134,6 +146,20 @@ export default function OwnerPage() {
       }));
       setMessage('Detected current GPS coordinates for your parking space.');
     });
+  }
+
+  async function handleSaveKyc(e: React.FormEvent) {
+    e.preventDefault();
+    await apiFetch('/auth/owner-profile', {
+      method: 'PUT',
+      body: JSON.stringify({
+        address: kycAddress,
+        payoutProfileReference: kycPayoutRef,
+      }),
+    });
+    setKycStatus('SUBMITTED');
+    setShowKyc(false);
+    setMessage('Payout UPI/Bank details & KYC address saved!');
   }
 
   async function handleCreateSpace(e: React.FormEvent) {
@@ -310,12 +336,20 @@ export default function OwnerPage() {
             </p>
           </div>
           {user && (user.role === 'OWNER' || user.role === 'ADMIN') && (
-            <button
-              onClick={() => setShowAddForm(!showAddForm)}
-              className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-            >
-              <Plus className="h-4 w-4" /> Add Parking Space
-            </button>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setShowKyc(!showKyc)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Payout & KYC ({kycStatus})
+              </button>
+              <button
+                onClick={() => setShowAddForm(!showAddForm)}
+                className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+              >
+                <Plus className="h-4 w-4" /> Add Parking Space
+              </button>
+            </div>
           )}
         </div>
 
@@ -350,6 +384,46 @@ export default function OwnerPage() {
                   <p className="mt-1 text-xl font-bold text-blue-600">₹{payoutSummary.pendingInr}</p>
                 </div>
               </div>
+            )}
+
+            {showKyc && (
+              <form
+                onSubmit={handleSaveKyc}
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3"
+              >
+                <h2 className="text-base font-bold text-slate-900">Owner Payout & KYC Details</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    required
+                    placeholder="UPI ID or Bank A/C (e.g. rajesh@okicici)"
+                    value={kycPayoutRef}
+                    onChange={(e) => setKycPayoutRef(e.target.value)}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    required
+                    placeholder="Residential / Society Address"
+                    value={kycAddress}
+                    onChange={(e) => setKycAddress(e.target.value)}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowKyc(false)}
+                    className="rounded-lg border border-slate-300 px-4 py-1.5 text-xs font-semibold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                  >
+                    Save Payout Profile
+                  </button>
+                </div>
+              </form>
             )}
 
             {showAddForm && (

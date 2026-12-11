@@ -16,6 +16,7 @@ import { VehiclesService } from './vehicles/vehicles.service';
 import { SupportController } from './support/support.controller';
 import { SupportService } from './support/support.service';
 import { NotificationsController } from './notifications/notifications.controller';
+import { HealthController } from './health.controller';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { NotificationsController } from './notifications/notifications.controlle
     }),
   ],
   controllers: [
+    HealthController,
     AuthController,
     SpacesController,
     BookingsController,

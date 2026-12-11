@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './auth.guard';
 import { UserRole } from '@parkingspot/shared';
@@ -23,5 +23,20 @@ export class AuthController {
   @Get('me')
   getMe(@Req() req: { user: { sub: string } }) {
     return this.authService.getMe(req.user.sub);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('owner-profile')
+  getOwnerProfile(@Req() req: { user: { sub: string } }) {
+    return this.authService.getOwnerProfile(req.user.sub);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Put('owner-profile')
+  updateOwnerProfile(
+    @Req() req: { user: { sub: string } },
+    @Body() body: { address?: string; payoutProfileReference?: string },
+  ) {
+    return this.authService.updateOwnerProfile(req.user.sub, body);
   }
 }
