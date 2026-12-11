@@ -424,19 +424,38 @@ export default function AdminPage() {
                           />
                         </td>
                         <td className="px-4 py-3">
-                          <div className="flex gap-1.5">
-                            <button
-                              onClick={() => handleReview(s.id, 'APPROVED', s.hourly_rate_inr || 30)}
-                              className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
-                            >
-                              <Check className="h-3.5 w-3.5" /> Approve
-                            </button>
-                            <button
-                              onClick={() => handleReview(s.id, 'REJECTED', s.hourly_rate_inr)}
-                              className="flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50"
-                            >
-                              <X className="h-3.5 w-3.5" /> Reject
-                            </button>
+                          <div className="flex flex-wrap gap-1.5">
+                            {s.status !== 'APPROVED' ? (
+                              <>
+                                <button
+                                  onClick={() => handleReview(s.id, 'APPROVED', s.hourly_rate_inr || 30)}
+                                  className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+                                >
+                                  <Check className="h-3.5 w-3.5" /> Approve
+                                </button>
+                                <button
+                                  onClick={() => handleReview(s.id, 'REJECTED', s.hourly_rate_inr)}
+                                  className="flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50"
+                                >
+                                  <X className="h-3.5 w-3.5" /> Reject
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  onClick={() => handleReview(s.id, 'APPROVED', s.hourly_rate_inr || 30)}
+                                  className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700"
+                                >
+                                  Update Rate
+                                </button>
+                                <button
+                                  onClick={() => handleReview(s.id, 'PAUSED', s.hourly_rate_inr)}
+                                  className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-100"
+                                >
+                                  Pause
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>

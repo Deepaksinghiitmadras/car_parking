@@ -1,4 +1,13 @@
-import { HttpException, HttpStatus, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
+import * as crypto from 'crypto';
 import { JwtService } from '@nestjs/jwt';
 import { DatabaseService } from '../db/database.service';
 import { RedisService } from '../redis/redis.service';
@@ -22,8 +31,91 @@ export class AuthService {
     private readonly jwtService: JwtService,
   ) {}
 
-  async requestOtp(mobile: string, email?: string) {
-    const normalized = mobile.trim();
+  private hashPassword(password: string): string {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+    return `${salt}:${derived}`;
+  }
+
+  private verifyPassword(password: string, stored: string): boolean {
+    const [salt, key] = stored.split(':');
+    if (!salt || !key) return false;
+    const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+    return crypto.timingSafeEqual(Buffer.from(key, 'hex'), Buffer.from(derived, 'hex'));
+  }
+
+  async signup(body: {
+    name: string;
+    mobile: string;
+    email?: string;
+    password: string;
+    role?: UserRole;
+  }) {
+    const mobile = body.mobile.trim();
+    const email = body.email?.trim().toLowerCase() || null;
+    if (!body.name?.trim() || !mobile || !body.password || body.password.length < 6) {
+      throw new BadRequestException('Name, mobile, and password (min 6 chars) are required');
+    }
+
+    const existing = await this.db.query(
+      `SELECT id FROM users WHERE mobile = $1 OR ($2::text IS NOT NULL AND email = $2)`,
+      [mobile, email],
+    );
+    if (existing.rows.length > 0) {
+      throw new ConflictException('Account already exists with this mobile or email. Please Sign In.');
+    }
+
+    const assignedRole: UserRole =
+      body.role === 'OWNER' || body.role === 'GUARD' ? body.role : 'CUSTOMER';
+    const passwordHash = this.hashPassword(body.password);
+
+    const inserted = await this.db.query<UserRow>(
+      `INSERT INTO users (role, name, mobile, email, password_hash)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, role, name, mobile, email`,
+      [assignedRole, body.name.trim(), mobile, email, passwordHash],
+    );
+    const user = inserted.rows[0];
+    if (assignedRole === 'OWNER') {
+      await this.db.query(
+        'INSERT INTO owner_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING',
+        [user.id],
+      );
+    }
+
+    const accessToken = await this.jwtService.signAsync({
+      sub: user.id,
+      role: user.role,
+      mobile: user.mobile,
+    });
+    return { accessToken, user };
+  }
+
+  async loginWithPassword(identifier: string, password: string) {
+    const id = identifier.trim();
+    const res = await this.db.query<UserRow & { password_hash: string | null }>(
+      `SELECT id, role, name, mobile, email, password_hash FROM users
+       WHERE mobile = $1 OR LOWER(email) = LOWER($1)
+       LIMIT 1`,
+      [id],
+    );
+    if (res.rows.length === 0 || !res.rows[0].password_hash) {
+      throw new UnauthorizedException('Invalid credentials or password not set (use OTP Sign In)');
+    }
+    if (!this.verifyPassword(password, res.rows[0].password_hash)) {
+      throw new UnauthorizedException('Invalid mobile/email or password');
+    }
+    const { password_hash: _, ...user } = res.rows[0];
+    const accessToken = await this.jwtService.signAsync({
+      sub: user.id,
+      role: user.role,
+      mobile: user.mobile,
+    });
+    return { accessToken, user };
+  }
+
+  async requestOtp(identifier: string, email?: string) {
+    const normalized = identifier.trim();
     const rateKey = `otp_rate:${normalized}`;
     const existingCount = Number((await this.redis.getValue(rateKey)) || '0');
     if (existingCount >= 5) {
@@ -34,6 +126,7 @@ export class AuthService {
     }
     await this.redis.setValue(rateKey, String(existingCount + 1), 300);
 
+    const targetEmail = email?.trim() || (normalized.includes('@') ? normalized : undefined);
     const provider = process.env.OTP_PROVIDER || 'mock';
     const otp =
       provider === 'mock'
@@ -42,7 +135,7 @@ export class AuthService {
 
     await this.redis.setValue(`otp:${normalized}`, otp, 300);
 
-    if (provider === 'resend' && process.env.RESEND_API_KEY && email) {
+    if (provider === 'resend' && process.env.RESEND_API_KEY && targetEmail) {
       await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
@@ -51,17 +144,17 @@ export class AuthService {
         },
         body: JSON.stringify({
           from: 'Parking Spot <onboarding@resend.dev>',
-          to: [email.trim()],
+          to: [targetEmail],
           subject: 'Your Parking Spot Verification OTP',
           html: `<p>Your Parking Spot OTP is <strong>${otp}</strong>. Valid for 5 minutes.</p>`,
         }),
       });
-      this.logger.log(`OTP dispatched via Resend to ${email}`);
+      this.logger.log(`OTP dispatched via Resend to ${targetEmail}`);
       return { message: 'OTP sent to email', provider: 'resend' };
     }
 
     if (provider === 'mock') {
-      this.logger.log(`[DEV MOCK OTP] Mobile: ${normalized} -> OTP: ${otp}`);
+      this.logger.log(`[DEV MOCK OTP] Identifier: ${normalized} -> OTP: ${otp}`);
       return {
         message: 'OTP sent (Dev Mock mode)',
         provider: 'mock',
@@ -73,8 +166,8 @@ export class AuthService {
     return { message: 'OTP sent', provider };
   }
 
-  async verifyOtp(mobile: string, otp: string, name?: string, role?: UserRole) {
-    const normalized = mobile.trim();
+  async verifyOtp(identifier: string, otp: string, name?: string, role?: UserRole) {
+    const normalized = identifier.trim();
     const stored = await this.redis.getValue(`otp:${normalized}`);
     const isMockBypass = (process.env.OTP_PROVIDER || 'mock') === 'mock' && otp === '123456';
 
@@ -84,7 +177,7 @@ export class AuthService {
     await this.redis.releaseLock(`otp:${normalized}`);
 
     const existing = await this.db.query<UserRow>(
-      'SELECT id, role, name, mobile, email FROM users WHERE mobile = $1',
+      'SELECT id, role, name, mobile, email FROM users WHERE mobile = $1 OR LOWER(email) = LOWER($1)',
       [normalized],
     );
 

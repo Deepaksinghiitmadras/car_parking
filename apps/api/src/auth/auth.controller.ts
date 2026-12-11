@@ -7,16 +7,47 @@ import { UserRole } from '@parkingspot/shared';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  @Post('signup')
+  signup(
+    @Body()
+    body: {
+      name: string;
+      mobile: string;
+      email?: string;
+      password: string;
+      role?: UserRole;
+    },
+  ) {
+    return this.authService.signup(body);
+  }
+
+  @Post('login-password')
+  loginPassword(@Body() body: { identifier: string; password: string }) {
+    return this.authService.loginWithPassword(body.identifier, body.password);
+  }
+
   @Post('request-otp')
-  requestOtp(@Body() body: { mobile: string; email?: string }) {
-    return this.authService.requestOtp(body.mobile, body.email);
+  requestOtp(@Body() body: { mobile?: string; identifier?: string; email?: string }) {
+    return this.authService.requestOtp(body.identifier || body.mobile || '', body.email);
   }
 
   @Post('verify-otp')
   verifyOtp(
-    @Body() body: { mobile: string; otp: string; name?: string; role?: UserRole },
+    @Body()
+    body: {
+      mobile?: string;
+      identifier?: string;
+      otp: string;
+      name?: string;
+      role?: UserRole;
+    },
   ) {
-    return this.authService.verifyOtp(body.mobile, body.otp, body.name, body.role);
+    return this.authService.verifyOtp(
+      body.identifier || body.mobile || '',
+      body.otp,
+      body.name,
+      body.role,
+    );
   }
 
   @Post('admin-login')

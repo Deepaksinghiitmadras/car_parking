@@ -17,6 +17,7 @@ import { ParkingType, VehicleType } from '@parkingspot/shared';
 export class SpacesController {
   constructor(private readonly spacesService: SpacesService) {}
 
+  @UseGuards(JwtAuthGuard)
   @Get('search')
   search(
     @Query('q') q?: string,
@@ -49,6 +50,7 @@ export class SpacesController {
     return this.spacesService.getOwnerSpaces(req.user.sub);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get(':id')
   getById(@Param('id') id: string) {
     return this.spacesService.getSpaceById(id);

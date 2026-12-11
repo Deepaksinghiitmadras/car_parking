@@ -10,9 +10,12 @@ CREATE TABLE IF NOT EXISTS users (
   name VARCHAR(120) NOT NULL,
   mobile VARCHAR(20) UNIQUE NOT NULL,
   email VARCHAR(160),
+  password_hash TEXT,
   verification_status VARCHAR(20) NOT NULL DEFAULT 'VERIFIED',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
 
 CREATE TABLE IF NOT EXISTS owner_profiles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

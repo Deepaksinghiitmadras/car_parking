@@ -8,6 +8,10 @@ import { apiFetch, AuthUser, clearAuth, getStoredUser, saveAuth } from '@/lib/ap
 export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null) => void }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [authTab, setAuthTab] = useState<'SIGNIN' | 'SIGNUP'>('SIGNIN');
+  const [loginMethod, setLoginMethod] = useState<'PASSWORD' | 'OTP'>('PASSWORD');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
   const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
@@ -22,6 +26,12 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
   >([]);
   const [showNotifs, setShowNotifs] = useState(false);
 
+  function notifyAuthChanged(u: AuthUser | null) {
+    setUser(u);
+    onAuthChange?.(u);
+    window.dispatchEvent(new CustomEvent('ps-auth-changed', { detail: u }));
+  }
+
   useEffect(() => {
     const u = getStoredUser();
     setUser(u);
@@ -33,6 +43,9 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
         .then(setNotifications)
         .catch(() => undefined);
     }
+    const openListener = () => setShowModal(true);
+    window.addEventListener('ps-open-signin', openListener);
+    return () => window.removeEventListener('ps-open-signin', openListener);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -45,13 +58,51 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
     }
   }
 
+  async function handlePasswordLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const res = await apiFetch<{ accessToken: string; user: AuthUser }>('/auth/login-password', {
+        method: 'POST',
+        body: JSON.stringify({ identifier, password }),
+      });
+      saveAuth(res.accessToken, res.user);
+      notifyAuthChanged(res.user);
+      setShowModal(false);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Sign in failed');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleSignup(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const res = await apiFetch<{ accessToken: string; user: AuthUser }>('/auth/signup', {
+        method: 'POST',
+        body: JSON.stringify({ name, mobile, email: email || undefined, password, role }),
+      });
+      saveAuth(res.accessToken, res.user);
+      notifyAuthChanged(res.user);
+      setShowModal(false);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Sign up failed');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handleRequestOtp() {
     setError('');
     setLoading(true);
     try {
       await apiFetch('/auth/request-otp', {
         method: 'POST',
-        body: JSON.stringify({ mobile, email: email.trim() || undefined }),
+        body: JSON.stringify({ identifier }),
       });
       setOtpSent(true);
     } catch (e: unknown) {
@@ -68,15 +119,12 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
       const res = await apiFetch<{ accessToken: string; user: AuthUser }>('/auth/verify-otp', {
         method: 'POST',
         body: JSON.stringify({
-          mobile: customMobile || mobile,
+          identifier: customMobile || identifier,
           otp: customMobile ? '123456' : otp,
-          name: name || undefined,
-          role,
         }),
       });
       saveAuth(res.accessToken, res.user);
-      setUser(res.user);
-      onAuthChange?.(res.user);
+      notifyAuthChanged(res.user);
       setShowModal(false);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'OTP verification failed');
@@ -87,8 +135,7 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
 
   function handleLogout() {
     clearAuth();
-    setUser(null);
-    onAuthChange?.(null);
+    notifyAuthChanged(null);
   }
 
   return (
@@ -189,7 +236,24 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-slate-900">Sign In with Mobile OTP</h2>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => { setAuthTab('SIGNIN'); setError(''); }}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-bold ${
+                    authTab === 'SIGNIN' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  onClick={() => { setAuthTab('SIGNUP'); setError(''); }}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-bold ${
+                    authTab === 'SIGNUP' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Create Account
+                </button>
+              </div>
               <button onClick={() => setShowModal(false)} className="text-sm text-slate-500 hover:text-slate-700">
                 Close
               </button>
@@ -197,7 +261,7 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
 
             {enableDemo && (
               <div className="mb-4 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
-                <p className="font-semibold mb-1.5">Quick Demo Accounts (Dev OTP: 123456):</p>
+                <p className="font-semibold mb-1.5">Quick Demo Accounts:</p>
                 <div className="flex flex-wrap gap-1.5">
                   <button
                     onClick={() => handleVerifyOtp('+919999900003')}
@@ -221,87 +285,180 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
               </div>
             )}
 
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
-                <input
-                  value={mobile}
-                  onChange={(e) => setMobile(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  placeholder="+919876543210"
-                />
-              </div>
+            {authTab === 'SIGNIN' ? (
+              <div className="space-y-3">
+                <div className="flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => { setLoginMethod('PASSWORD'); setError(''); }}
+                    className={`flex-1 rounded-md py-1.5 ${
+                      loginMethod === 'PASSWORD' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-600'
+                    }`}
+                  >
+                    Password
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setLoginMethod('OTP'); setOtpSent(false); setError(''); }}
+                    className={`flex-1 rounded-md py-1.5 ${
+                      loginMethod === 'OTP' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-600'
+                    }`}
+                  >
+                    Email / Mobile OTP
+                  </button>
+                </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Email (for Email OTP via Resend)
-                </label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  placeholder="you@example.com"
-                />
-              </div>
-
-              {!otpSent ? (
-                <>
-                  <div className="grid grid-cols-2 gap-2">
+                {loginMethod === 'PASSWORD' ? (
+                  <form onSubmit={handlePasswordLogin} className="space-y-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Name (new user)</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Email or Mobile Number
+                      </label>
                       <input
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
+                        required
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
                         className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                        placeholder="Your name"
+                        placeholder="you@example.com or +919876543210"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Role</label>
-                      <select
-                        value={role}
-                        onChange={(e) => setRole(e.target.value as 'CUSTOMER' | 'OWNER' | 'GUARD')}
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+                      <input
+                        required
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
                         className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                      >
-                        <option value="CUSTOMER">Driver / Customer</option>
-                        <option value="OWNER">Parking Owner</option>
-                        <option value="GUARD">Security Guard</option>
-                      </select>
+                        placeholder="Enter your password"
+                      />
                     </div>
+                    <button
+                      disabled={loading}
+                      type="submit"
+                      className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                    >
+                      {loading ? 'Signing In...' : 'Sign In'}
+                    </button>
+                  </form>
+                ) : (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Email or Mobile Number
+                      </label>
+                      <input
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        placeholder="you@example.com or +919876543210"
+                      />
+                    </div>
+                    {!otpSent ? (
+                      <button
+                        disabled={loading || !identifier.trim()}
+                        onClick={handleRequestOtp}
+                        className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                      >
+                        {loading ? 'Sending...' : 'Send OTP'}
+                      </button>
+                    ) : (
+                      <>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Enter 6-Digit OTP
+                          </label>
+                          <input
+                            value={otp}
+                            onChange={(e) => setOtp(e.target.value)}
+                            placeholder="6-digit code"
+                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                          />
+                        </div>
+                        <button
+                          disabled={loading}
+                          onClick={() => handleVerifyOtp()}
+                          className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          {loading ? 'Verifying...' : 'Verify & Sign In'}
+                        </button>
+                      </>
+                    )}
                   </div>
-                  <button
-                    disabled={loading}
-                    onClick={handleRequestOtp}
-                    className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-                  >
-                    {loading ? 'Sending...' : 'Send OTP'}
-                  </button>
-                </>
-              ) : (
-                <>
+                )}
+                {error && <p className="text-xs text-red-600">{error}</p>}
+              </div>
+            ) : (
+              <form onSubmit={handleSignup} className="space-y-3">
+                <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Enter 6-Digit OTP
-                    </label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
                     <input
-                      value={otp}
-                      onChange={(e) => setOtp(e.target.value)}
-                      placeholder="6-digit code"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      placeholder="Your name"
                     />
                   </div>
-                  <button
-                    disabled={loading}
-                    onClick={() => handleVerifyOtp()}
-                    className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                  >
-                    {loading ? 'Verifying...' : 'Verify & Sign In'}
-                  </button>
-                </>
-              )}
-              {error && <p className="text-xs text-red-600">{error}</p>}
-            </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">I am a</label>
+                    <select
+                      value={role}
+                      onChange={(e) => setRole(e.target.value as 'CUSTOMER' | 'OWNER' | 'GUARD')}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    >
+                      <option value="CUSTOMER">Driver / Customer</option>
+                      <option value="OWNER">Parking Owner</option>
+                      <option value="GUARD">Security Guard</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
+                  <input
+                    required
+                    value={mobile}
+                    onChange={(e) => setMobile(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    placeholder="+919876543210"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+                  <input
+                    required
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    placeholder="you@example.com"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Create Password (min 6 chars)
+                  </label>
+                  <input
+                    required
+                    minLength={6}
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    placeholder="Create a password"
+                  />
+                </div>
+                <button
+                  disabled={loading}
+                  type="submit"
+                  className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {loading ? 'Creating Account...' : 'Create Account'}
+                </button>
+                {error && <p className="text-xs text-red-600">{error}</p>}
+              </form>
+            )}
           </div>
         </div>
       )}

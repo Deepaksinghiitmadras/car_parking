@@ -52,6 +52,7 @@ export default function HomePage() {
   });
 
   const [spaces, setSpaces] = useState<SpaceResult[]>([]);
+  const [authUser, setAuthUser] = useState<ReturnType<typeof getStoredUser>>(null);
   const [loading, setLoading] = useState(false);
   const [viewMode, setViewMode] = useState<'BOTH' | 'LIST' | 'MAP'>('BOTH');
   const [selectedSpace, setSelectedSpace] = useState<SpaceResult | null>(null);
@@ -129,7 +130,22 @@ export default function HomePage() {
   }
 
   useEffect(() => {
-    searchSpaces();
+    const current = getStoredUser();
+    setAuthUser(current);
+    if (current) {
+      searchSpaces();
+    }
+    const handler = (ev: Event) => {
+      const custom = ev as CustomEvent<ReturnType<typeof getStoredUser>>;
+      setAuthUser(custom.detail);
+      if (custom.detail) {
+        searchSpaces();
+      } else {
+        setSpaces([]);
+      }
+    };
+    window.addEventListener('ps-auth-changed', handler);
+    return () => window.removeEventListener('ps-auth-changed', handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -408,6 +424,22 @@ export default function HomePage() {
         )}
 
         {/* Results Grid + Map */}
+        {!authUser ? (
+          <section className="rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-sm space-y-3">
+            <h2 className="text-xl font-bold text-slate-900">
+              Sign in to view verified parking spaces
+            </h2>
+            <p className="text-sm text-slate-600 max-w-md mx-auto">
+              Create an account once or sign in with your password or OTP to browse available society bays, prices, and map pins.
+            </p>
+            <button
+              onClick={() => window.dispatchEvent(new CustomEvent('ps-open-signin'))}
+              className="rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+            >
+              Sign In / Create Account
+            </button>
+          </section>
+        ) : (
         <section>
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h2 className="text-lg font-bold text-slate-900">
@@ -545,6 +577,7 @@ export default function HomePage() {
             </div>
           )}
         </section>
+        )}
       </main>
 
       {/* Checkout / Reserve Modal */}
