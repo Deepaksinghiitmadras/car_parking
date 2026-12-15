@@ -100,9 +100,21 @@ export class SpacesService {
       );
     }
 
-    if (query.vehicleType) {
-      params.push(query.vehicleType);
-      conditions.push(`$${params.length} = ANY(ps.supported_vehicles)`);
+    if (query.vehicleType && query.vehicleType !== 'ALL' && query.vehicleType !== 'OTHER') {
+      if (query.vehicleType === 'TWO_WHEELER') {
+        conditions.push(
+          `ps.supported_vehicles && ARRAY['TWO_WHEELER','BIKE','ACTIVA','ELECTRIC_ACTIVA','ALL']::text[]`,
+        );
+      } else if (query.vehicleType === 'FOUR_WHEELER') {
+        conditions.push(
+          `ps.supported_vehicles && ARRAY['FOUR_WHEELER','HATCHBACK','SEDAN','SUV','ALL']::text[]`,
+        );
+      } else {
+        params.push(query.vehicleType);
+        conditions.push(
+          `($${params.length} = ANY(ps.supported_vehicles) OR 'ALL' = ANY(ps.supported_vehicles))`,
+        );
+      }
     }
 
     if (query.parkingType) {
@@ -278,13 +290,46 @@ export class SpacesService {
       `SELECT id, storage_url, photo_type, is_primary FROM parking_photos WHERE space_id = $1 ORDER BY is_primary DESC, created_at ASC`,
       [id],
     );
+    const reviews = await this.db.query(
+      `SELECT r.id, r.rating, r.comment, r.created_at, u.name AS customer_name
+       FROM reviews r
+       JOIN users u ON u.id = r.customer_id
+       WHERE r.space_id = $1
+       ORDER BY r.created_at DESC
+       LIMIT 30`,
+      [id],
+    );
 
     return {
       ...res.rows[0],
       availabilityWindows: windows.rows,
       availabilityBlocks: blocks.rows,
       photos: photos.rows,
+      reviews: reviews.rows,
     };
+  }
+
+  async addSpaceReview(userId: string, spaceId: string, rating: number, comment: string) {
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      throw new BadRequestException('Rating must be between 1 and 5');
+    }
+    const existing = await this.db.query(
+      `SELECT id FROM reviews WHERE space_id = $1 AND customer_id = $2`,
+      [spaceId, userId],
+    );
+    if (existing.rows.length > 0) {
+      const updated = await this.db.query(
+        `UPDATE reviews SET rating = $2, comment = $3 WHERE id = $1 RETURNING *`,
+        [existing.rows[0].id, rating, comment.trim()],
+      );
+      return updated.rows[0];
+    }
+    const res = await this.db.query(
+      `INSERT INTO reviews (space_id, customer_id, rating, comment)
+       VALUES ($1, $2, $3, $4) RETURNING *`,
+      [spaceId, userId, rating, comment.trim()],
+    );
+    return res.rows[0];
   }
 
   async createSpace(ownerId: string, dto: CreateSpaceDto) {

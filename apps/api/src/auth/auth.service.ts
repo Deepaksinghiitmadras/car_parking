@@ -58,19 +58,30 @@ export class AuthService {
   }) {
     const mobile = body.mobile.trim();
     const email = body.email?.trim().toLowerCase() || null;
-    if (!body.name?.trim() || !mobile || !body.password || body.password.length < 6) {
-      throw new BadRequestException('Name, mobile, and password (min 6 chars) are required');
+    if (!body.name?.trim() || !mobile || !email || !body.password || body.password.length < 6) {
+      throw new BadRequestException('Name, mobile, email, and password (min 6 chars) are required');
+    }
+    if (!body.otp?.trim()) {
+      throw new BadRequestException('Please enter and verify the Email OTP before creating your account');
     }
 
-    if (body.otp) {
-      const target = email || mobile;
-      const stored = (await this.redis.getValue(`otp:${target}`)) || (await this.redis.getValue(`otp:${mobile}`));
-      const isMockBypass = (process.env.OTP_PROVIDER || 'mock') === 'mock' && body.otp === '123456';
-      if (!isMockBypass && (!stored || stored !== body.otp)) {
-        throw new UnauthorizedException('Invalid or expired verification OTP');
-      }
-      await this.redis.releaseLock(`otp:${target}`);
+    const failKey = `otp_fail:${email}`;
+    const fails = Number((await this.redis.getValue(failKey)) || '0');
+    if (fails >= 5) {
+      throw new HttpException('Too many failed OTP attempts. Request a new OTP in 5 minutes.', HttpStatus.TOO_MANY_REQUESTS);
     }
+
+    const stored =
+      (await this.redis.getValue(`otp:${email}`)) ||
+      (await this.redis.getValue(`otp:${mobile}`));
+    const isMockBypass = (process.env.OTP_PROVIDER || 'mock') === 'mock' && body.otp.trim() === '123456';
+    if (!isMockBypass && (!stored || stored !== body.otp.trim())) {
+      await this.redis.setValue(failKey, String(fails + 1), 300);
+      throw new UnauthorizedException('Invalid or expired verification OTP');
+    }
+    await this.redis.releaseLock(`otp:${email}`);
+    await this.redis.releaseLock(`otp:${mobile}`);
+    await this.redis.releaseLock(failKey);
 
     const existing = await this.db.query(
       `SELECT id FROM users WHERE mobile = $1 OR ($2::text IS NOT NULL AND email = $2)`,
@@ -83,20 +94,22 @@ export class AuthService {
     const assignedRole: UserRole = body.role === 'OWNER' ? 'OWNER' : 'CUSTOMER';
     const passwordHash = this.hashPassword(body.password);
     const referralCode = `CITY-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const refInput = body.referredBy?.trim().toUpperCase() || null;
+    let validReferrerCode: string | null = null;
+    if (refInput) {
+      const refCheck = await this.db.query(`SELECT referral_code FROM users WHERE referral_code = $1`, [refInput]);
+      if (refCheck.rows.length > 0) {
+        validReferrerCode = refCheck.rows[0].referral_code;
+      }
+    }
 
     const inserted = await this.db.query<UserRow>(
       `INSERT INTO users (role, name, mobile, email, password_hash, referral_code, referred_by, coins)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 50)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 0)
        RETURNING id, role, name, mobile, email, profile_photo_url, referral_code, coins`,
-      [assignedRole, body.name.trim(), mobile, email, passwordHash, referralCode, body.referredBy?.trim() || null],
+      [assignedRole, body.name.trim(), mobile, email, passwordHash, referralCode, validReferrerCode],
     );
     const user = inserted.rows[0];
-    if (body.referredBy?.trim()) {
-      await this.db.query(
-        `UPDATE users SET coins = coins + 50 WHERE referral_code = $1`,
-        [body.referredBy.trim().toUpperCase()],
-      );
-    }
     if (assignedRole === 'OWNER') {
       await this.db.query(
         'INSERT INTO owner_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING',
@@ -155,6 +168,9 @@ export class AuthService {
         : Math.floor(100000 + Math.random() * 900000).toString();
 
     await this.redis.setValue(`otp:${normalized}`, otp, 300);
+    if (targetEmail) {
+      await this.redis.setValue(`otp:${targetEmail.toLowerCase()}`, otp, 300);
+    }
 
     if (provider === 'resend' && process.env.RESEND_API_KEY && targetEmail) {
       await fetch('https://api.resend.com/emails', {
@@ -198,7 +214,7 @@ export class AuthService {
     await this.redis.releaseLock(`otp:${normalized}`);
 
     const existing = await this.db.query<UserRow>(
-      'SELECT id, role, name, mobile, email FROM users WHERE mobile = $1 OR LOWER(email) = LOWER($1)',
+      'SELECT id, role, name, mobile, email, profile_photo_url, referral_code, coins FROM users WHERE mobile = $1 OR LOWER(email) = LOWER($1)',
       [normalized],
     );
 
@@ -232,12 +248,23 @@ export class AuthService {
   }
 
   async adminLogin(identifier: string, passcode: string) {
+    const rateKey = `admin_fail:${identifier.trim()}`;
+    const fails = Number((await this.redis.getValue(rateKey)) || '0');
+    if (fails >= 5) {
+      throw new HttpException('Too many failed admin login attempts. Wait 5 minutes.', HttpStatus.TOO_MANY_REQUESTS);
+    }
     const expectedPasscode =
       process.env.ADMIN_PASSCODE ||
       (process.env.NODE_ENV !== 'production' ? 'parkingspot-admin-2026' : '');
-    if (!expectedPasscode || passcode !== expectedPasscode) {
+    const match =
+      Boolean(expectedPasscode) &&
+      passcode.length === expectedPasscode.length &&
+      crypto.timingSafeEqual(Buffer.from(passcode), Buffer.from(expectedPasscode));
+    if (!match) {
+      await this.redis.setValue(rateKey, String(fails + 1), 300);
       throw new UnauthorizedException('Invalid admin credentials');
     }
+    await this.redis.releaseLock(rateKey);
     const res = await this.db.query<UserRow>(
       `SELECT id, role, name, mobile, email FROM users
        WHERE role = 'ADMIN' AND (mobile = $1 OR email = $1)

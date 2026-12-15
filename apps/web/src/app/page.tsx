@@ -17,6 +17,10 @@ import {
   Zap,
   Camera,
   Building2,
+  SlidersHorizontal,
+  ArrowUpDown,
+  Star,
+  Navigation,
 } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { apiFetch, getStoredUser } from '@/lib/api';
@@ -51,6 +55,19 @@ interface SpaceResult {
   avg_rating?: number | null;
   review_count?: number;
   distance_meters?: number;
+  supports_monthly?: boolean;
+  monthly_rate_inr?: number | null;
+}
+
+interface SpaceFullDetails extends SpaceResult {
+  flat_number?: string | null;
+  pin_code?: string;
+  guard_name?: string | null;
+  guard_contact?: string | null;
+  access_instructions?: string | null;
+  weekday_schedule?: Record<string, string> | null;
+  photos?: { id: string; storage_url: string; photo_type: string; is_primary: boolean }[];
+  reviews?: { id: string; rating: number; comment: string; created_at: string; customer_name: string }[];
 }
 
 const BANNER_HIGHLIGHTS = [
@@ -66,10 +83,17 @@ const BANNER_HIGHLIGHTS = [
 
 export default function HomePage() {
   const [query, setQuery] = useState('');
-  const [vehicleType, setVehicleType] = useState<VehicleType>('HATCHBACK');
+  const [vehicleType, setVehicleType] = useState<VehicleType>('ALL');
+  const [customVehicleText, setCustomVehicleText] = useState('');
   const [parkingType, setParkingType] = useState<string>('');
   const [evOnly, setEvOnly] = useState(false);
   const [cleanOnly, setCleanOnly] = useState(false);
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [maxPriceInr, setMaxPriceInr] = useState<number>(0);
+  const [facilityFilter, setFacilityFilter] = useState<string>('');
+  const [minRating, setMinRating] = useState<number>(0);
+  const [monthlyOnly, setMonthlyOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<'NEAREST' | 'PRICE_ASC' | 'PRICE_DESC' | 'RATING_DESC'>('NEAREST');
   const [includeEvCharging, setIncludeEvCharging] = useState(false);
   const [includeCarCleaning, setIncludeCarCleaning] = useState(false);
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -86,6 +110,10 @@ export default function HomePage() {
   const [loading, setLoading] = useState(false);
   const [viewMode, setViewMode] = useState<'BOTH' | 'LIST' | 'MAP'>('BOTH');
   const [selectedSpace, setSelectedSpace] = useState<SpaceResult | null>(null);
+  const [spaceDetails, setSpaceDetails] = useState<SpaceFullDetails | null>(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewMsg, setReviewMsg] = useState('');
   const [quote, setQuote] = useState<PriceBreakdown | null>(null);
   const [promoCode, setPromoCode] = useState('');
   const [vehicleReg, setVehicleReg] = useState('DL 01 AB 1234');
@@ -203,6 +231,8 @@ export default function HomePage() {
 
   async function openReserveModal(space: SpaceResult) {
     setSelectedSpace(space);
+    setSpaceDetails(null);
+    setReviewMsg('');
     setBookingStep('QUOTE');
     setConfirmedBooking(null);
     setHoldData(null);
@@ -210,7 +240,11 @@ export default function HomePage() {
     setIncludeCarCleaning(false);
     setError('');
     try {
-      await refreshQuote(space, false, false, promoCode);
+      const [details] = await Promise.all([
+        apiFetch<SpaceFullDetails>(`/spaces/${space.id}`).catch(() => null),
+        refreshQuote(space, false, false, promoCode),
+      ]);
+      if (details) setSpaceDetails(details);
       if (getStoredUser()) {
         apiFetch<{ id: string; registration_number: string; vehicle_type: VehicleType }[]>('/vehicles')
           .then((list) => {
@@ -223,6 +257,37 @@ export default function HomePage() {
       setError(e instanceof Error ? e.message : 'Could not fetch quote');
     }
   }
+
+  async function handleSubmitReview(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedSpace) return;
+    setReviewMsg('');
+    try {
+      await apiFetch(`/spaces/${selectedSpace.id}/reviews`, {
+        method: 'POST',
+        body: JSON.stringify({ rating: reviewRating, comment: reviewComment }),
+      });
+      setReviewComment('');
+      setReviewMsg('Review saved! Thank you for your feedback.');
+      const updated = await apiFetch<SpaceFullDetails>(`/spaces/${selectedSpace.id}`);
+      setSpaceDetails(updated);
+      searchSpaces();
+    } catch (err: unknown) {
+      setReviewMsg(err instanceof Error ? err.message : 'Could not submit review');
+    }
+  }
+
+  const displayedSpaces = [...spaces]
+    .filter((s) => (maxPriceInr > 0 ? s.hourly_rate_inr <= maxPriceInr : true))
+    .filter((s) => (facilityFilter ? s.facilities.includes(facilityFilter) : true))
+    .filter((s) => (minRating > 0 ? (s.avg_rating || 0) >= minRating : true))
+    .filter((s) => (monthlyOnly ? Boolean(s.supports_monthly) : true))
+    .sort((a, b) => {
+      if (sortBy === 'PRICE_ASC') return a.hourly_rate_inr - b.hourly_rate_inr;
+      if (sortBy === 'PRICE_DESC') return b.hourly_rate_inr - a.hourly_rate_inr;
+      if (sortBy === 'RATING_DESC') return (b.avg_rating || 0) - (a.avg_rating || 0);
+      return (a.distance_meters || 0) - (b.distance_meters || 0);
+    });
 
   async function handleHoldAndPay() {
     if (!selectedSpace) return;
@@ -538,18 +603,20 @@ export default function HomePage() {
                       onChange={(e) => setVehicleType(e.target.value as VehicleType)}
                       className="w-3/5 rounded-xl border border-slate-300 bg-slate-50 px-2 py-2 text-sm text-slate-900"
                     >
-                      <optgroup label="Two-Wheeler">
-                        <option value="BIKE">Bike</option>
-                        <option value="ACTIVA">Activa / Scooter</option>
-                        <option value="ELECTRIC_ACTIVA">Electric Activa</option>
-                      </optgroup>
-                      <optgroup label="Four-Wheeler">
-                        <option value="HATCHBACK">Hatchback</option>
-                        <option value="SEDAN">Sedan</option>
-                        <option value="SUV">SUV</option>
-                      </optgroup>
+                      <option value="ALL">All Vehicles</option>
+                      <option value="TWO_WHEELER">2-Wheeler (Bike / Scooter)</option>
+                      <option value="FOUR_WHEELER">4-Wheeler (Any Car / SUV)</option>
+                      <option value="OTHER">Other (Custom)</option>
                     </select>
                   </div>
+                  {vehicleType === 'OTHER' && (
+                    <input
+                      value={customVehicleText}
+                      onChange={(e) => setCustomVehicleText(e.target.value)}
+                      placeholder="Specify vehicle (e.g. EV Van, Tempo)"
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                    />
+                  )}
                 </div>
 
                 <div className="flex items-end">
@@ -600,7 +667,72 @@ export default function HomePage() {
                 >
                   🧼 Car Cleaning
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShowMoreFilters(!showMoreFilters)}
+                  className={`ml-auto inline-flex items-center gap-1 rounded-full px-3 py-1 border font-semibold transition ${
+                    showMoreFilters
+                      ? 'bg-[#0A2E5C] text-white border-[#0A2E5C]'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" /> More Filters
+                </button>
               </div>
+
+              {showMoreFilters && (
+                <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">Max Hourly Rate</label>
+                    <select
+                      value={maxPriceInr}
+                      onChange={(e) => setMaxPriceInr(Number(e.target.value))}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    >
+                      <option value={0}>Any Price</option>
+                      <option value={30}>Up to ₹30/hr</option>
+                      <option value={50}>Up to ₹50/hr</option>
+                      <option value={100}>Up to ₹100/hr</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">Facility</label>
+                    <select
+                      value={facilityFilter}
+                      onChange={(e) => setFacilityFilter(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    >
+                      <option value="">All Facilities</option>
+                      <option value="CCTV">CCTV Surveillance</option>
+                      <option value="SECURITY_DESK">Guarded Society</option>
+                      <option value="COVERED">Covered Bay</option>
+                      <option value="LIGHTING">24x7 Lighting</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">Minimum Rating</label>
+                    <select
+                      value={minRating}
+                      onChange={(e) => setMinRating(Number(e.target.value))}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    >
+                      <option value={0}>All Ratings</option>
+                      <option value={4}>4★ &amp; above</option>
+                      <option value={3}>3★ &amp; above</option>
+                    </select>
+                  </div>
+                  <div className="flex items-end">
+                    <label className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 w-full cursor-pointer font-semibold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={monthlyOnly}
+                        onChange={(e) => setMonthlyOnly(e.target.checked)}
+                      />
+                      Monthly Pass Only
+                    </label>
+                  </div>
+                </div>
+              )}
             </section>
 
             {error && (
@@ -612,9 +744,25 @@ export default function HomePage() {
             <section>
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <h2 className="text-lg font-bold text-[#0A2E5C]">
-                  Available Verified Spaces ({spaces.length})
+                  Available Verified Spaces ({displayedSpaces.length})
                 </h2>
-                <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-semibold">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700">
+                    <ArrowUpDown className="h-3.5 w-3.5 text-[#0052A5]" />
+                    <select
+                      value={sortBy}
+                      onChange={(e) =>
+                        setSortBy(e.target.value as 'NEAREST' | 'PRICE_ASC' | 'PRICE_DESC' | 'RATING_DESC')
+                      }
+                      className="bg-transparent outline-none"
+                    >
+                      <option value="NEAREST">Sort: Nearest First</option>
+                      <option value="PRICE_ASC">Sort: Price Low → High</option>
+                      <option value="PRICE_DESC">Sort: Price High → Low</option>
+                      <option value="RATING_DESC">Sort: Highest Rated</option>
+                    </select>
+                  </div>
+                  <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-semibold">
                   <button
                     onClick={() => setViewMode('BOTH')}
                     className={`rounded-lg px-3 py-1.5 transition ${
@@ -640,28 +788,29 @@ export default function HomePage() {
                     <List className="h-3.5 w-3.5" /> List
                   </button>
                 </div>
+                </div>
               </div>
 
-              {spaces.length > 0 && (viewMode === 'BOTH' || viewMode === 'MAP') && (
+              {displayedSpaces.length > 0 && (viewMode === 'BOTH' || viewMode === 'MAP') && (
                 <div className="mb-6">
                   <ParkingMap
-                    spaces={spaces}
+                    spaces={displayedSpaces}
                     durationHours={durationHours}
                     onSelectSpace={(id) => {
-                      const found = spaces.find((s) => s.id === id);
+                      const found = displayedSpaces.find((s) => s.id === id);
                       if (found) openReserveModal(found);
                     }}
                   />
                 </div>
               )}
 
-              {spaces.length === 0 ? (
+              {displayedSpaces.length === 0 ? (
                 <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-slate-500">
                   No spaces match your selected window and filters. Try adjusting the time or clearing filters.
                 </div>
               ) : viewMode === 'MAP' ? null : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {spaces.map((space) => {
+                  {displayedSpaces.map((space) => {
                     const etaMins =
                       space.distance_meters && space.distance_meters > 0
                         ? Math.max(3, Math.round((space.distance_meters / 1000 / 22) * 60))
@@ -734,16 +883,26 @@ export default function HomePage() {
                           </div>
                         </div>
 
-                        <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
+                        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
                           <span className="flex items-center gap-1 text-xs text-slate-500">
                             <Clock className="h-3.5 w-3.5" /> Slot {space.slot_reference}
                           </span>
-                          <button
-                            onClick={() => openReserveModal(space)}
-                            className="rounded-xl bg-[#0052A5] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0A2E5C] transition"
-                          >
-                            View &amp; Reserve
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <a
+                              href={`https://www.google.com/maps/dir/?api=1&destination=${space.lat},${space.lng}&travelmode=driving`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-[#0052A5] hover:bg-sky-100"
+                            >
+                              <Navigation className="h-3.5 w-3.5" /> Traffic &amp; Maps
+                            </a>
+                            <button
+                              onClick={() => openReserveModal(space)}
+                              className="rounded-xl bg-[#0052A5] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0A2E5C] transition"
+                            >
+                              View &amp; Reserve
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -774,13 +933,56 @@ export default function HomePage() {
               </button>
             </div>
 
-            {selectedSpace.primary_photo_url && (
+            {/* Full Photo Gallery & Space Details */}
+            {spaceDetails?.photos && spaceDetails.photos.length > 0 ? (
+              <div className="mb-4 grid grid-cols-2 gap-2">
+                {spaceDetails.photos.map((p) => (
+                  <img
+                    key={p.id}
+                    src={p.storage_url}
+                    alt={p.photo_type}
+                    className="h-28 w-full rounded-xl object-cover border border-slate-200"
+                  />
+                ))}
+              </div>
+            ) : selectedSpace.primary_photo_url ? (
               <img
                 src={selectedSpace.primary_photo_url}
                 alt={selectedSpace.title}
                 className="mb-4 h-40 w-full rounded-xl object-cover border border-slate-200"
               />
-            )}
+            ) : null}
+
+            <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-[#0A2E5C]">
+                  {selectedSpace.society_name} • Slot {selectedSpace.slot_reference}
+                  {spaceDetails?.flat_number ? ` • Flat ${spaceDetails.flat_number}` : ''}
+                </span>
+                <a
+                  href={`https://www.google.com/maps/dir/?api=1&destination=${selectedSpace.lat},${selectedSpace.lng}&travelmode=driving`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-[#0052A5] underline"
+                >
+                  <Navigation className="h-3 w-3" /> Open in Google Maps
+                </a>
+              </div>
+              <p>{selectedSpace.address}, {selectedSpace.locality}, {selectedSpace.city}</p>
+              <div className="flex flex-wrap gap-3 text-[11px] text-slate-600">
+                <span>Type: <strong>{selectedSpace.parking_type}</strong></span>
+                {selectedSpace.dimensions && <span>Size: <strong>{selectedSpace.dimensions}</strong></span>}
+                {spaceDetails?.guard_name && (
+                  <span>Guard: <strong>{spaceDetails.guard_name}</strong> ({spaceDetails.guard_contact || '—'})</span>
+                )}
+                {selectedSpace.supports_monthly && selectedSpace.monthly_rate_inr ? (
+                  <span className="text-emerald-700 font-semibold">Monthly Pass: ₹{selectedSpace.monthly_rate_inr}/mo</span>
+                ) : null}
+              </div>
+              {spaceDetails?.access_instructions && (
+                <p className="text-slate-600"><strong>Entry Instructions:</strong> {spaceDetails.access_instructions}</p>
+              )}
+            </div>
 
             {bookingStep === 'QUOTE' && quote && (
               <div className="space-y-4">
@@ -899,6 +1101,60 @@ export default function HomePage() {
                   </a>
                   .
                 </p>
+
+                {/* Driver Reviews & Ratings */}
+                <div className="border-t border-slate-200 pt-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-bold text-[#0A2E5C] flex items-center gap-1.5">
+                      <Star className="h-4 w-4 text-amber-500 fill-amber-400" />
+                      Reviews &amp; Ratings ({spaceDetails?.reviews?.length ?? selectedSpace.review_count ?? 0})
+                    </h4>
+                    {selectedSpace.avg_rating ? (
+                      <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-700">
+                        ★ {selectedSpace.avg_rating} / 5
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="max-h-36 overflow-y-auto space-y-2">
+                    {spaceDetails?.reviews && spaceDetails.reviews.length > 0 ? (
+                      spaceDetails.reviews.map((r) => (
+                        <div key={r.id} className="rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">
+                          <div className="flex justify-between font-semibold text-slate-800">
+                            <span>{r.customer_name}</span>
+                            <span className="text-amber-600">{'★'.repeat(r.rating)}{'☆'.repeat(5 - r.rating)}</span>
+                          </div>
+                          {r.comment && <p className="mt-1 text-slate-600">{r.comment}</p>}
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-xs text-slate-400">No reviews yet. Be the first to rate this spot!</p>
+                    )}
+                  </div>
+                  <form onSubmit={handleSubmitReview} className="flex flex-wrap gap-2">
+                    <select
+                      value={reviewRating}
+                      onChange={(e) => setReviewRating(Number(e.target.value))}
+                      className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-semibold"
+                    >
+                      {[5, 4, 3, 2, 1].map((n) => (
+                        <option key={n} value={n}>{n} ★</option>
+                      ))}
+                    </select>
+                    <input
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                      placeholder="Write a review comment..."
+                      className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-[#56B400] px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                    >
+                      Post
+                    </button>
+                  </form>
+                  {reviewMsg && <p className="text-[11px] text-emerald-700">{reviewMsg}</p>}
+                </div>
               </div>
             )}
 

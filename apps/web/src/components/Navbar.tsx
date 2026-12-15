@@ -15,6 +15,7 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
   const [loginMethod, setLoginMethod] = useState<'PASSWORD' | 'OTP'>('PASSWORD');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [countryCode, setCountryCode] = useState('+91');
   const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
@@ -88,9 +89,25 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
     }
   }
 
+  function validateAndFormatMobile(): string | null {
+    const digits = mobile.replace(/\D/g, '');
+    if (countryCode === '+91') {
+      if (!/^[6-9]\d{9}$/.test(digits)) {
+        setError('Please enter a valid 10-digit Indian mobile number (starting with 6–9).');
+        return null;
+      }
+    } else if (digits.length < 7 || digits.length > 15) {
+      setError('Please enter a valid mobile number (7–15 digits).');
+      return null;
+    }
+    return `${countryCode}${digits}`;
+  }
+
   async function handleSendSignupOtp() {
-    if (!email.trim() && !mobile.trim()) {
-      setError('Enter mobile and email first to verify');
+    const fullMobile = validateAndFormatMobile();
+    if (!fullMobile) return;
+    if (!email.trim() || !email.includes('@')) {
+      setError('Please enter a valid email address to receive your verification OTP.');
       return;
     }
     setError('');
@@ -98,7 +115,7 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
     try {
       await apiFetch('/auth/request-otp', {
         method: 'POST',
-        body: JSON.stringify({ identifier: email.trim() || mobile.trim(), email: email.trim() }),
+        body: JSON.stringify({ identifier: email.trim().toLowerCase(), email: email.trim().toLowerCase() }),
       });
       setSignupOtpSent(true);
     } catch (err: unknown) {
@@ -111,17 +128,23 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
   async function handleSignup(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    const fullMobile = validateAndFormatMobile();
+    if (!fullMobile) return;
+    if (!signupOtpSent || otp.trim().length < 4) {
+      setError('Please click "Send OTP" and enter the Email OTP before creating your account.');
+      return;
+    }
     setLoading(true);
     try {
       const res = await apiFetch<{ accessToken: string; user: AuthUser }>('/auth/signup', {
         method: 'POST',
         body: JSON.stringify({
           name,
-          mobile,
-          email: email || undefined,
+          mobile: fullMobile,
+          email: email.trim().toLowerCase(),
           password,
           role,
-          otp: otp || undefined,
+          otp: otp.trim(),
           referredBy: referredBy || undefined,
         }),
       });
@@ -547,17 +570,36 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
-                  <input
-                    required
-                    value={mobile}
-                    onChange={(e) => setMobile(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    placeholder="+919876543210"
-                  />
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Mobile Number {countryCode === '+91' ? '(10 digits)' : ''}
+                  </label>
+                  <div className="flex gap-1.5">
+                    <select
+                      value={countryCode}
+                      onChange={(e) => setCountryCode(e.target.value)}
+                      className="rounded-lg border border-slate-300 bg-slate-50 px-2 py-2 text-xs font-semibold text-slate-700"
+                    >
+                      <option value="+91">🇮🇳 +91</option>
+                      <option value="+1">🇺🇸 +1</option>
+                      <option value="+44">🇬🇧 +44</option>
+                      <option value="+971">🇦🇪 +971</option>
+                      <option value="+65">🇸🇬 +65</option>
+                      <option value="+61">🇦🇺 +61</option>
+                    </select>
+                    <input
+                      required
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={countryCode === '+91' ? 10 : 15}
+                      value={mobile}
+                      onChange={(e) => setMobile(e.target.value.replace(/\D/g, ''))}
+                      className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      placeholder={countryCode === '+91' ? '9876543210 (10 digits)' : 'Mobile digits'}
+                    />
+                  </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address (OTP Required)</label>
                   <div className="flex gap-1.5">
                     <input
                       required
@@ -569,10 +611,11 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                     />
                     <button
                       type="button"
+                      disabled={loading}
                       onClick={handleSendSignupOtp}
-                      className="rounded-lg border border-blue-200 bg-sky-50 px-2.5 py-2 text-xs font-semibold text-[#0052A5] hover:bg-sky-100 shrink-0"
+                      className="rounded-lg border border-blue-200 bg-sky-50 px-2.5 py-2 text-xs font-semibold text-[#0052A5] hover:bg-sky-100 shrink-0 disabled:opacity-50"
                     >
-                      {signupOtpSent ? 'Resend OTP' : 'Verify OTP'}
+                      {signupOtpSent ? 'Resend OTP' : 'Send OTP'}
                     </button>
                   </div>
                 </div>

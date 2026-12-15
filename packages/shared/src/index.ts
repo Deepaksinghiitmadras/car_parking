@@ -14,6 +14,10 @@ export type ListingStatus =
 export type ParkingType = 'COVERED' | 'OPEN' | 'STILT' | 'BASEMENT';
 
 export type VehicleType =
+  | 'TWO_WHEELER'
+  | 'FOUR_WHEELER'
+  | 'ALL'
+  | 'OTHER'
   | 'BIKE'
   | 'ACTIVA'
   | 'ELECTRIC_ACTIVA'

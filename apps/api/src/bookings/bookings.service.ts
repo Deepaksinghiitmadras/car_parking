@@ -547,11 +547,37 @@ export class BookingsService {
           ],
         );
       }
-      const custRes = await client.query<{ email: string | null; name: string }>(
-        `SELECT email, name FROM users WHERE id = $1`,
+      const custRes = await client.query<{
+        email: string | null;
+        name: string;
+        referred_by: string | null;
+        referral_rewarded: boolean;
+      }>(
+        `SELECT email, name, referred_by, referral_rewarded FROM users WHERE id = $1`,
         [b.customer_id],
       );
-      if (process.env.RESEND_API_KEY && custRes.rows[0]?.email) {
+      const cust = custRes.rows[0];
+      if (cust?.referred_by && !cust.referral_rewarded) {
+        const refAward = await client.query<{ id: string }>(
+          `UPDATE users SET coins = coins + 50 WHERE referral_code = $1 RETURNING id`,
+          [cust.referred_by],
+        );
+        if (refAward.rows.length > 0) {
+          await client.query(
+            `UPDATE users SET coins = coins + 25, referral_rewarded = TRUE WHERE id = $1`,
+            [b.customer_id],
+          );
+          await client.query(
+            `INSERT INTO notifications (user_id, title, body) VALUES ($1, $2, $3)`,
+            [
+              refAward.rows[0].id,
+              'Referral Reward Earned (+50 Coins)',
+              `${cust.name} completed their first booking using your referral code!`,
+            ],
+          );
+        }
+      }
+      if (process.env.RESEND_API_KEY && cust?.email) {
         const spaceInfo = ownerRes.rows[0];
         fetch('https://api.resend.com/emails', {
           method: 'POST',

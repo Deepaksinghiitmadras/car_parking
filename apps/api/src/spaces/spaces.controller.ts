@@ -63,6 +63,21 @@ export class SpacesController {
     return this.spacesService.getSpaceById(id);
   }
 
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/reviews')
+  addReview(
+    @Req() req: { user: { sub: string } },
+    @Param('id') id: string,
+    @Body() body: { rating: number; comment: string },
+  ) {
+    return this.spacesService.addSpaceReview(
+      req.user.sub,
+      id,
+      Number(body.rating),
+      body.comment || '',
+    );
+  }
+
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN')
   @Post()

@@ -69,7 +69,7 @@ export default function BookingsPage() {
     registrationNumber: '',
     make: '',
     model: '',
-    vehicleType: 'HATCHBACK' as VehicleType,
+    vehicleType: 'FOUR_WHEELER' as VehicleType,
     colour: '',
   });
   const [error, setError] = useState('');
@@ -145,7 +145,7 @@ export default function BookingsPage() {
       method: 'POST',
       body: JSON.stringify(newVehicle),
     });
-    setNewVehicle({ registrationNumber: '', make: '', model: '', vehicleType: 'HATCHBACK', colour: '' });
+    setNewVehicle({ registrationNumber: '', make: '', model: '', vehicleType: 'FOUR_WHEELER', colour: '' });
     loadBookings();
   }
 
@@ -289,21 +289,29 @@ export default function BookingsPage() {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-lime-200 bg-lime-50 px-4 py-3 space-y-1">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[#3a7a00]">
-                  <Coins className="h-4 w-4" /> Refer &amp; Rewards: {user.coins ?? 50} Coins
+              <div className="rounded-xl border border-lime-200 bg-lime-50 px-4 py-3 space-y-1.5 max-w-xs">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-[#3a7a00]">
+                    <Coins className="h-4 w-4" /> Rewards Wallet
+                  </span>
+                  <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-extrabold text-[#0A2E5C] border border-lime-300">
+                    {user.coins ?? 0} Coins
+                  </span>
                 </div>
+                <p className="text-[11px] text-slate-600 leading-snug">
+                  Invite friends: when they complete their 1st booking using your code, you earn <strong>+50 Coins</strong> &amp; they get <strong>+25 Coins</strong> for upcoming offers!
+                </p>
                 {user.referral_code && (
-                  <div className="flex items-center gap-2 text-xs text-slate-700">
+                  <div className="flex items-center gap-2 text-xs text-slate-700 pt-0.5">
                     <span>
-                      Code: <strong className="font-mono">{user.referral_code}</strong>
+                      Your Code: <strong className="font-mono text-[#0A2E5C]">{user.referral_code}</strong>
                     </span>
                     <button
                       onClick={() => {
                         navigator.clipboard.writeText(user.referral_code || '');
-                        setInfoMessage('Referral code copied! Earn 50 coins per friend.');
+                        setInfoMessage('Referral code copied! Share with friends — you get +50 Coins after their 1st booking.');
                       }}
-                      className="text-[#0052A5] hover:underline flex items-center gap-0.5"
+                      className="text-[#0052A5] hover:underline flex items-center gap-0.5 font-semibold"
                     >
                       <Copy className="h-3 w-3" /> Copy
                     </button>
@@ -342,12 +350,9 @@ export default function BookingsPage() {
                   onChange={(e) => setNewVehicle({ ...newVehicle, vehicleType: e.target.value as VehicleType })}
                   className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 >
-                  <option value="BIKE">Bike</option>
-                  <option value="ACTIVA">Activa</option>
-                  <option value="ELECTRIC_ACTIVA">Electric Activa</option>
-                  <option value="HATCHBACK">Hatchback</option>
-                  <option value="SEDAN">Sedan</option>
-                  <option value="SUV">SUV</option>
+                  <option value="FOUR_WHEELER">4-Wheeler (Car/SUV)</option>
+                  <option value="TWO_WHEELER">2-Wheeler (Bike/Scooter)</option>
+                  <option value="OTHER">Other (Enter in Model)</option>
                 </select>
                 <button
                   type="submit"

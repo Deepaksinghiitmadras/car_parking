@@ -140,7 +140,7 @@ export default function OwnerPage() {
   const kycComplete = Boolean(kycAadhaarName && kycAddress && kycDocUrl);
   const [showQrScanner, setShowQrScanner] = useState(false);
 
-  async function loadOwnerData() {
+  async function loadOwnerData(includeProfile = false) {
     try {
       const [s, b, p, prof] = await Promise.all([
         apiFetch<OwnerSpace[]>('/spaces/owner/my-spaces'),
@@ -164,7 +164,7 @@ export default function OwnerPage() {
       setSpaces(s);
       setBookings(b);
       setPayoutSummary(p);
-      if (prof) {
+      if (prof && includeProfile) {
         setKycAadhaarName(prof.aadhaar_name || '');
         setKycAddress(prof.address || '');
         setKycDocType(prof.doc_type || 'AADHAAR');
@@ -191,9 +191,9 @@ export default function OwnerPage() {
       .then((r) => setOfferBanner(r.banner))
       .catch(() => undefined);
     if (user && (user.role === 'OWNER' || user.role === 'ADMIN')) {
-      loadOwnerData();
+      loadOwnerData(true);
       const timer = setInterval(() => {
-        loadOwnerData();
+        loadOwnerData(false);
       }, 6000);
       return () => clearInterval(timer);
     }
