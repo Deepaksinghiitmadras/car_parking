@@ -24,6 +24,7 @@ export class BookingsController {
     @Query('promoCode') promoCode?: string,
     @Query('evCharging') evCharging?: string,
     @Query('monthlyPass') monthlyPass?: string,
+    @Query('carCleaning') carCleaning?: string,
   ) {
     return this.bookingsService.quote(
       spaceId,
@@ -32,6 +33,7 @@ export class BookingsController {
       promoCode,
       evCharging === 'true',
       monthlyPass === 'true',
+      carCleaning === 'true',
     );
   }
 
@@ -72,6 +74,27 @@ export class BookingsController {
   @Post('guard-action')
   guardAction(@Body() body: { qrToken: string; action: 'CHECK_IN' | 'CHECK_OUT' }) {
     return this.bookingsService.guardCheckInOut(body.qrToken, body.action);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN')
+  @Post('owner/verify-customer')
+  ownerVerifyCustomer(
+    @Req() req: { user: { sub: string } },
+    @Body() body: { query: string },
+  ) {
+    return this.bookingsService.ownerVerifyCustomer(req.user.sub, body.query);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN')
+  @Post('owner/:id/action')
+  ownerAction(
+    @Req() req: { user: { sub: string } },
+    @Param('id') id: string,
+    @Body() body: { action: 'CHECK_IN' | 'CHECK_OUT' },
+  ) {
+    return this.bookingsService.ownerCheckInOut(req.user.sub, id, body.action);
   }
 
   @UseGuards(JwtAuthGuard)

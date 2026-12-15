@@ -27,6 +27,20 @@ export class SupportController {
     return this.supportService.listAllTickets();
   }
 
+  @Get(':id/messages')
+  getMessages(@Param('id') id: string) {
+    return this.supportService.getMessages(id);
+  }
+
+  @Post(':id/messages')
+  addMessage(
+    @Req() req: { user: { sub: string; role: string } },
+    @Param('id') id: string,
+    @Body() body: { message: string },
+  ) {
+    return this.supportService.addMessage(req.user.sub, req.user.role, id, body.message);
+  }
+
   @UseGuards(RolesGuard)
   @Roles('ADMIN')
   @Patch(':id/resolve')

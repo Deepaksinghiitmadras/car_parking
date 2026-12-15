@@ -16,6 +16,8 @@ export class AuthController {
       email?: string;
       password: string;
       role?: UserRole;
+      otp?: string;
+      referredBy?: string;
     },
   ) {
     return this.authService.signup(body);
@@ -62,6 +64,15 @@ export class AuthController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Put('profile')
+  updateProfile(
+    @Req() req: { user: { sub: string } },
+    @Body() body: { name?: string; profilePhotoUrl?: string },
+  ) {
+    return this.authService.updateProfile(req.user.sub, body);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Get('owner-profile')
   getOwnerProfile(@Req() req: { user: { sub: string } }) {
     return this.authService.getOwnerProfile(req.user.sub);
@@ -71,7 +82,14 @@ export class AuthController {
   @Put('owner-profile')
   updateOwnerProfile(
     @Req() req: { user: { sub: string } },
-    @Body() body: { address?: string; payoutProfileReference?: string },
+    @Body()
+    body: {
+      aadhaarName?: string;
+      address?: string;
+      docType?: string;
+      docUrl?: string;
+      payoutProfileReference?: string;
+    },
   ) {
     return this.authService.updateOwnerProfile(req.user.sub, body);
   }

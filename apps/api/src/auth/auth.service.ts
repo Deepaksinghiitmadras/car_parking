@@ -19,6 +19,9 @@ export interface UserRow {
   name: string;
   mobile: string;
   email: string | null;
+  profile_photo_url?: string | null;
+  referral_code?: string | null;
+  coins?: number;
 }
 
 @Injectable()
@@ -50,11 +53,23 @@ export class AuthService {
     email?: string;
     password: string;
     role?: UserRole;
+    otp?: string;
+    referredBy?: string;
   }) {
     const mobile = body.mobile.trim();
     const email = body.email?.trim().toLowerCase() || null;
     if (!body.name?.trim() || !mobile || !body.password || body.password.length < 6) {
       throw new BadRequestException('Name, mobile, and password (min 6 chars) are required');
+    }
+
+    if (body.otp) {
+      const target = email || mobile;
+      const stored = (await this.redis.getValue(`otp:${target}`)) || (await this.redis.getValue(`otp:${mobile}`));
+      const isMockBypass = (process.env.OTP_PROVIDER || 'mock') === 'mock' && body.otp === '123456';
+      if (!isMockBypass && (!stored || stored !== body.otp)) {
+        throw new UnauthorizedException('Invalid or expired verification OTP');
+      }
+      await this.redis.releaseLock(`otp:${target}`);
     }
 
     const existing = await this.db.query(
@@ -65,17 +80,23 @@ export class AuthService {
       throw new ConflictException('Account already exists with this mobile or email. Please Sign In.');
     }
 
-    const assignedRole: UserRole =
-      body.role === 'OWNER' || body.role === 'GUARD' ? body.role : 'CUSTOMER';
+    const assignedRole: UserRole = body.role === 'OWNER' ? 'OWNER' : 'CUSTOMER';
     const passwordHash = this.hashPassword(body.password);
+    const referralCode = `CITY-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
     const inserted = await this.db.query<UserRow>(
-      `INSERT INTO users (role, name, mobile, email, password_hash)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, role, name, mobile, email`,
-      [assignedRole, body.name.trim(), mobile, email, passwordHash],
+      `INSERT INTO users (role, name, mobile, email, password_hash, referral_code, referred_by, coins)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 50)
+       RETURNING id, role, name, mobile, email, profile_photo_url, referral_code, coins`,
+      [assignedRole, body.name.trim(), mobile, email, passwordHash, referralCode, body.referredBy?.trim() || null],
     );
     const user = inserted.rows[0];
+    if (body.referredBy?.trim()) {
+      await this.db.query(
+        `UPDATE users SET coins = coins + 50 WHERE referral_code = $1`,
+        [body.referredBy.trim().toUpperCase()],
+      );
+    }
     if (assignedRole === 'OWNER') {
       await this.db.query(
         'INSERT INTO owner_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING',
@@ -94,7 +115,7 @@ export class AuthService {
   async loginWithPassword(identifier: string, password: string) {
     const id = identifier.trim();
     const res = await this.db.query<UserRow & { password_hash: string | null }>(
-      `SELECT id, role, name, mobile, email, password_hash FROM users
+      `SELECT id, role, name, mobile, email, profile_photo_url, referral_code, coins, password_hash FROM users
        WHERE mobile = $1 OR LOWER(email) = LOWER($1)
        LIMIT 1`,
       [id],
@@ -185,8 +206,7 @@ export class AuthService {
     if (existing.rows.length > 0) {
       user = existing.rows[0];
     } else {
-      const assignedRole: UserRole =
-        role === 'OWNER' || role === 'GUARD' ? role : 'CUSTOMER';
+      const assignedRole: UserRole = role === 'OWNER' ? 'OWNER' : 'CUSTOMER';
       const inserted = await this.db.query<UserRow>(
         `INSERT INTO users (role, name, mobile)
          VALUES ($1, $2, $3)
@@ -238,12 +258,24 @@ export class AuthService {
 
   async getMe(userId: string) {
     const res = await this.db.query<UserRow>(
-      'SELECT id, role, name, mobile, email FROM users WHERE id = $1',
+      'SELECT id, role, name, mobile, email, profile_photo_url, referral_code, coins FROM users WHERE id = $1',
       [userId],
     );
     if (res.rows.length === 0) {
       throw new UnauthorizedException('User not found');
     }
+    return res.rows[0];
+  }
+
+  async updateProfile(userId: string, body: { name?: string; profilePhotoUrl?: string }) {
+    const res = await this.db.query<UserRow>(
+      `UPDATE users SET
+         name = COALESCE($2, name),
+         profile_photo_url = COALESCE($3, profile_photo_url)
+       WHERE id = $1
+       RETURNING id, role, name, mobile, email, profile_photo_url, referral_code, coins`,
+      [userId, body.name?.trim() || null, body.profilePhotoUrl?.trim() || null],
+    );
     return res.rows[0];
   }
 
@@ -260,17 +292,33 @@ export class AuthService {
 
   async updateOwnerProfile(
     userId: string,
-    body: { address?: string; payoutProfileReference?: string },
+    body: {
+      aadhaarName?: string;
+      address?: string;
+      docType?: string;
+      docUrl?: string;
+      payoutProfileReference?: string;
+    },
   ) {
     const res = await this.db.query(
-      `INSERT INTO owner_profiles (user_id, address, identity_status, payout_profile_reference)
-       VALUES ($1, $2, 'SUBMITTED', $3)
+      `INSERT INTO owner_profiles (user_id, aadhaar_name, address, doc_type, doc_url, identity_status, payout_profile_reference)
+       VALUES ($1, $2, $3, $4, $5, 'SUBMITTED', $6)
        ON CONFLICT (user_id) DO UPDATE SET
-         address = COALESCE($2, owner_profiles.address),
-         payout_profile_reference = COALESCE($3, owner_profiles.payout_profile_reference),
+         aadhaar_name = COALESCE($2, owner_profiles.aadhaar_name),
+         address = COALESCE($3, owner_profiles.address),
+         doc_type = COALESCE($4, owner_profiles.doc_type),
+         doc_url = COALESCE($5, owner_profiles.doc_url),
+         payout_profile_reference = COALESCE($6, owner_profiles.payout_profile_reference),
          identity_status = 'SUBMITTED'
        RETURNING *`,
-      [userId, body.address?.trim() || null, body.payoutProfileReference?.trim() || null],
+      [
+        userId,
+        body.aadhaarName?.trim() || null,
+        body.address?.trim() || null,
+        body.docType?.trim() || null,
+        body.docUrl?.trim() || null,
+        body.payoutProfileReference?.trim() || null,
+      ],
     );
     return res.rows[0];
   }

@@ -21,6 +21,7 @@ export interface CreateHoldDto {
   vehicleType: VehicleType;
   promoCode?: string;
   includeEvCharging?: boolean;
+  includeCarCleaning?: boolean;
   isMonthlyPass?: boolean;
   idempotencyKey?: string;
 }
@@ -70,6 +71,7 @@ export class BookingsService {
     promoCode?: string,
     includeEvCharging = false,
     isMonthlyPass = false,
+    includeCarCleaning = false,
   ): Promise<PriceBreakdown> {
     const start = new Date(startAt);
     const end = new Date(endAt);
@@ -80,18 +82,23 @@ export class BookingsService {
     const spaceRes = await this.db.query<{
       hourly_rate_inr: number;
       commission_percent: number;
+      ev_charging_cost_inr?: number;
+      car_cleaning_cost_inr?: number;
     }>(
-      `SELECT hourly_rate_inr, commission_percent FROM parking_spaces WHERE id = $1 AND status = 'APPROVED'`,
+      `SELECT hourly_rate_inr, commission_percent, ev_charging_cost_inr, car_cleaning_cost_inr
+       FROM parking_spaces WHERE id = $1 AND status = 'APPROVED'`,
       [spaceId],
     );
     if (spaceRes.rows.length === 0) {
       throw new NotFoundException('Approved parking space not found');
     }
 
-    const { hourly_rate_inr, commission_percent } = spaceRes.rows[0];
+    const { hourly_rate_inr, commission_percent, ev_charging_cost_inr, car_cleaning_cost_inr } =
+      spaceRes.rows[0];
     const hours = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60)));
-    const evAddonInr = includeEvCharging ? 40 : 0;
-    const baseCharge = hours * hourly_rate_inr + evAddonInr;
+    const evAddonInr = includeEvCharging ? ev_charging_cost_inr || 40 : 0;
+    const cleanAddonInr = includeCarCleaning ? car_cleaning_cost_inr || 150 : 0;
+    const baseCharge = hours * hourly_rate_inr + evAddonInr + cleanAddonInr;
     const parkingChargeInr = isMonthlyPass ? Math.round(baseCharge * 0.75) : baseCharge;
     const platformFeeInr = Math.round((parkingChargeInr * commission_percent) / 100);
     const gstInr = Math.round(platformFeeInr * 0.18);
@@ -103,7 +110,9 @@ export class BookingsService {
         max_discount_inr: number;
       }>(
         `SELECT discount_percent, max_discount_inr FROM promo_codes
-         WHERE code = $1 AND is_active = TRUE AND (expires_at IS NULL OR expires_at > NOW())`,
+         WHERE code = $1 AND is_active = TRUE
+           AND (expires_at IS NULL OR expires_at > NOW())
+           AND (max_uses IS NULL OR used_count < max_uses)`,
         [promoCode.trim().toUpperCase()],
       );
       if (promoRes.rows.length > 0) {
@@ -205,6 +214,7 @@ export class BookingsService {
       dto.promoCode,
       Boolean(dto.includeEvCharging),
       Boolean(dto.isMonthlyPass),
+      Boolean(dto.includeCarCleaning),
     );
     const bookingCode = `PS-BKG-${Math.floor(100000 + Math.random() * 900000)}`;
 
@@ -215,9 +225,10 @@ export class BookingsService {
           INSERT INTO bookings (
             booking_code, customer_id, space_id, vehicle_registration, vehicle_type,
             start_at, end_at, status, parking_charge_inr, platform_fee_inr, gst_inr,
-            total_inr, owner_share_inr, idempotency_key, hold_expires_at
+            total_inr, owner_share_inr, include_ev_charging, include_car_cleaning,
+            idempotency_key, hold_expires_at
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, 'HOLD', $8, $9, $10, $11, $12, $13, NOW() + INTERVAL '7 minutes')
+          VALUES ($1, $2, $3, $4, $5, $6, $7, 'HOLD', $8, $9, $10, $11, $12, $13, $14, $15, NOW() + INTERVAL '7 minutes')
           RETURNING *
           `,
           [
@@ -233,6 +244,8 @@ export class BookingsService {
             pricing.gstInr,
             pricing.totalInr,
             pricing.ownerShareInr,
+            Boolean(dto.includeEvCharging),
+            Boolean(dto.includeCarCleaning),
             idempotencyKey,
           ],
         );
@@ -375,6 +388,48 @@ export class BookingsService {
     return res.rows[0];
   }
 
+  async ownerVerifyCustomer(ownerId: string, queryText: string) {
+    const q = queryText.trim().toUpperCase();
+    const res = await this.db.query(
+      `
+      SELECT b.id, b.booking_code, b.verification_code, b.status,
+             b.vehicle_registration, b.vehicle_type, b.start_at, b.end_at,
+             ps.slot_reference, ps.title AS space_title,
+             u.name AS customer_name, u.mobile AS customer_mobile
+      FROM bookings b
+      JOIN parking_spaces ps ON ps.id = b.space_id
+      JOIN users u ON u.id = b.customer_id
+      WHERE ps.owner_id = $1
+        AND (
+          UPPER(COALESCE(b.verification_code, '')) = $2
+          OR UPPER(b.booking_code) = $2
+          OR UPPER(REPLACE(b.vehicle_registration, ' ', '')) = REPLACE($2, ' ', '')
+          OR u.mobile ILIKE $3
+        )
+      ORDER BY b.created_at DESC
+      LIMIT 5
+      `,
+      [ownerId, q, `%${queryText.trim()}%`],
+    );
+    return res.rows;
+  }
+
+  async ownerCheckInOut(ownerId: string, bookingId: string, action: 'CHECK_IN' | 'CHECK_OUT') {
+    const nextStatus = action === 'CHECK_IN' ? 'CHECKED_IN' : 'COMPLETED';
+    const expectedCurrent = action === 'CHECK_IN' ? 'CONFIRMED' : 'CHECKED_IN';
+    const res = await this.db.query(
+      `UPDATE bookings b SET status = $3, updated_at = NOW()
+       FROM parking_spaces ps
+       WHERE b.space_id = ps.id AND b.id = $1 AND ps.owner_id = $2 AND b.status = $4
+       RETURNING b.id, b.booking_code, b.status`,
+      [bookingId, ownerId, nextStatus, expectedCurrent],
+    );
+    if (res.rows.length === 0) {
+      throw new BadRequestException(`Booking must be ${expectedCurrent} to perform ${action}`);
+    }
+    return res.rows[0];
+  }
+
   async confirmDevBooking(customerId: string, bookingId: string) {
     if (this.razorpay) {
       throw new BadRequestException('Dev confirmation is disabled when live Razorpay keys are configured');
@@ -402,6 +457,11 @@ export class BookingsService {
 
       const bookingId = payRes.rows[0].booking_id;
       const qrToken = `PS-QR-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+      const verificationCode = crypto
+        .randomBytes(4)
+        .toString('hex')
+        .toUpperCase()
+        .slice(0, 6);
 
       const bRes = await client.query<{
         id: string;
@@ -409,10 +469,11 @@ export class BookingsService {
         customer_id: string;
         space_id: string;
         qr_token: string;
+        verification_code: string;
       }>(
-        `UPDATE bookings SET status = 'CONFIRMED', qr_token = $2, hold_expires_at = NULL, updated_at = NOW()
+        `UPDATE bookings SET status = 'CONFIRMED', qr_token = $2, verification_code = $3, hold_expires_at = NULL, updated_at = NOW()
          WHERE id = $1 RETURNING *`,
-        [bookingId, qrToken],
+        [bookingId, qrToken, verificationCode],
       );
       const b = bRes.rows[0];
       await client.query(
@@ -420,7 +481,7 @@ export class BookingsService {
         [
           b.customer_id,
           `Booking ${b.booking_code} Confirmed`,
-          `Your QR pass ${qrToken} is ready. Show it at the society gate.`,
+          `Entry Code: ${verificationCode}. Share this 6-digit code at arrival.`,
         ],
       );
       const ownerRes = await client.query<{ owner_id: string; title: string }>(

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { JwtAuthGuard, Roles, RolesGuard } from '../auth/auth.guard';
 import { ListingStatus } from '@parkingspot/shared';
@@ -15,8 +15,20 @@ export class AdminController {
   }
 
   @Get('spaces')
-  listSpaces(@Query('status') status?: ListingStatus) {
-    return this.adminService.listAllSpaces(status);
+  listSpaces(
+    @Query('status') status?: ListingStatus,
+    @Query('city') city?: string,
+    @Query('state') state?: string,
+    @Query('locality') locality?: string,
+    @Query('pinCode') pinCode?: string,
+    @Query('q') q?: string,
+  ) {
+    return this.adminService.listAllSpaces({ status, city, state, locality, pinCode, q });
+  }
+
+  @Get('spaces/:id/logs')
+  getSpaceLogs(@Param('id') id: string) {
+    return this.adminService.getSpaceAuditLogs(id);
   }
 
   @Patch('spaces/:id/review')
@@ -28,7 +40,9 @@ export class AdminController {
       status: ListingStatus;
       permissionStatus?: 'PENDING' | 'VERIFIED' | 'REJECTED';
       hourlyRateInr?: number;
+      proposedRateInr?: number;
       commissionPercent?: number;
+      adminRemarks?: string;
       note?: string;
     },
   ) {
@@ -62,9 +76,19 @@ export class AdminController {
   @Post('payouts/settle')
   settlePayout(
     @Req() req: { user: { sub: string } },
-    @Body() body: { ownerId: string; amountInr: number },
+    @Body() body: { ownerId: string; amountInr: number; spaceId?: string },
   ) {
-    return this.adminService.settleOwnerPayout(req.user.sub, body.ownerId, body.amountInr);
+    return this.adminService.settleOwnerPayout(
+      req.user.sub,
+      body.ownerId,
+      body.amountInr,
+      body.spaceId,
+    );
+  }
+
+  @Put('offer-banner')
+  updateOfferBanner(@Body() body: { banner: string }) {
+    return this.adminService.updateOfferBanner(body.banner);
   }
 
   @Get('promos')
@@ -74,8 +98,33 @@ export class AdminController {
 
   @Post('promos')
   createPromo(
-    @Body() body: { code: string; discountPercent: number; maxDiscountInr: number },
+    @Body()
+    body: {
+      code: string;
+      discountPercent: number;
+      maxDiscountInr: number;
+      maxUses?: number;
+    },
   ) {
     return this.adminService.createPromo(body);
+  }
+
+  @Patch('promos/:id')
+  updatePromo(
+    @Param('id') id: string,
+    @Body()
+    body: {
+      discountPercent?: number;
+      maxDiscountInr?: number;
+      maxUses?: number | null;
+      isActive?: boolean;
+    },
+  ) {
+    return this.adminService.updatePromo(id, body);
+  }
+
+  @Delete('promos/:id')
+  deletePromo(@Param('id') id: string) {
+    return this.adminService.deletePromo(id);
   }
 }

@@ -13,6 +13,7 @@ export interface MapSpaceItem {
   parking_type: string;
   lat: number;
   lng: number;
+  distance_meters?: number;
 }
 
 export function ParkingMap({
@@ -58,24 +59,33 @@ export function ParkingMap({
 
     spaces.forEach((space) => {
       const total = space.hourly_rate_inr * durationHours;
+      const etaMins = space.distance_meters
+        ? Math.max(3, Math.round((space.distance_meters / 1000 / 22) * 60))
+        : null;
+
       const icon = L.divIcon({
         className: 'parking-price-pin',
-        html: `<div style="background:#1d4ed8;color:#fff;padding:4px 8px;border-radius:9999px;font-size:12px;font-weight:700;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);white-space:nowrap;">₹${total}</div>`,
+        html: `<div style="background:#0052A5;color:#fff;padding:4px 8px;border-radius:9999px;font-size:12px;font-weight:700;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.25);white-space:nowrap;">₹${total}</div>`,
         iconSize: [52, 26],
         iconAnchor: [26, 13],
       });
 
       const marker = L.marker([space.lat, space.lng], { icon }).addTo(layer);
       const popupEl = document.createElement('div');
-      popupEl.style.minWidth = '190px';
+      popupEl.style.minWidth = '200px';
       popupEl.innerHTML = `
         <div style="font-family:system-ui,sans-serif;">
-          <div style="font-size:11px;font-weight:600;color:#059669;">${space.parking_type} • ₹${space.hourly_rate_inr}/hr</div>
+          <div style="font-size:11px;font-weight:600;color:#15803d;">${space.parking_type} • ₹${space.hourly_rate_inr}/hr${etaMins ? ` • ~${etaMins} min drive` : ''}</div>
           <div style="font-size:13px;font-weight:700;color:#0f172a;margin:2px 0;">${space.title}</div>
           <div style="font-size:11px;color:#475569;margin-bottom:8px;">${space.society_name}, ${space.locality}</div>
-          <button id="map-reserve-${space.id}" style="width:100%;background:#2563eb;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;">
-            Reserve for ₹${total}
-          </button>
+          <div style="display:flex;gap:6px;">
+            <button id="map-reserve-${space.id}" style="flex:1;background:#0052A5;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;">
+              Reserve ₹${total}
+            </button>
+            <a href="https://www.google.com/maps/dir/?api=1&destination=${space.lat},${space.lng}" target="_blank" rel="noreferrer" style="background:#f1f5f9;color:#0f172a;border-radius:8px;padding:6px 8px;font-size:11px;font-weight:600;text-decoration:none;">
+              Live Traffic
+            </a>
+          </div>
         </div>
       `;
 

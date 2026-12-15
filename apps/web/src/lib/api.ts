@@ -3,10 +3,13 @@ const API_BASE =
 
 export interface AuthUser {
   id: string;
-  role: 'CUSTOMER' | 'OWNER' | 'ADMIN' | 'GUARD';
+  role: 'CUSTOMER' | 'OWNER' | 'ADMIN';
   name: string;
   mobile: string;
   email: string | null;
+  profile_photo_url?: string | null;
+  referral_code?: string | null;
+  coins?: number;
 }
 
 export function getStoredToken(): string | null {

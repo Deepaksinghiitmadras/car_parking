@@ -2,12 +2,15 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Car, ShieldCheck, Building2, CalendarCheck, LogIn, LogOut, Bell } from 'lucide-react';
+import { ShieldCheck, Building2, UserCircle, LogIn, LogOut, Bell, CheckCircle2 } from 'lucide-react';
 import { apiFetch, AuthUser, clearAuth, getStoredUser, saveAuth } from '@/lib/api';
 
 export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null) => void }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [thankYouBanner, setThankYouBanner] = useState(false);
+
   const [authTab, setAuthTab] = useState<'SIGNIN' | 'SIGNUP'>('SIGNIN');
   const [loginMethod, setLoginMethod] = useState<'PASSWORD' | 'OTP'>('PASSWORD');
   const [identifier, setIdentifier] = useState('');
@@ -16,9 +19,12 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [name, setName] = useState('');
-  const [role, setRole] = useState<'CUSTOMER' | 'OWNER' | 'GUARD'>('CUSTOMER');
+  const [role, setRole] = useState<'CUSTOMER' | 'OWNER'>('CUSTOMER');
+  const [referredBy, setReferredBy] = useState('');
   const [otpSent, setOtpSent] = useState(false);
+  const [signupOtpSent, setSignupOtpSent] = useState(false);
   const enableDemo = process.env.NEXT_PUBLIC_ENABLE_DEMO === 'true';
+
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [notifications, setNotifications] = useState<
@@ -43,7 +49,12 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
         .then(setNotifications)
         .catch(() => undefined);
     }
-    const openListener = () => setShowModal(true);
+    const openListener = (ev: Event) => {
+      const custom = ev as CustomEvent<{ role?: 'CUSTOMER' | 'OWNER'; tab?: 'SIGNIN' | 'SIGNUP' } | undefined>;
+      if (custom.detail?.role) setRole(custom.detail.role);
+      if (custom.detail?.tab) setAuthTab(custom.detail.tab);
+      setShowModal(true);
+    };
     window.addEventListener('ps-open-signin', openListener);
     return () => window.removeEventListener('ps-open-signin', openListener);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -77,6 +88,26 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
     }
   }
 
+  async function handleSendSignupOtp() {
+    if (!email.trim() && !mobile.trim()) {
+      setError('Enter mobile and email first to verify');
+      return;
+    }
+    setError('');
+    setLoading(true);
+    try {
+      await apiFetch('/auth/request-otp', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: email.trim() || mobile.trim(), email: email.trim() }),
+      });
+      setSignupOtpSent(true);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not send verification OTP');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handleSignup(e: React.FormEvent) {
     e.preventDefault();
     setError('');
@@ -84,7 +115,15 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
     try {
       const res = await apiFetch<{ accessToken: string; user: AuthUser }>('/auth/signup', {
         method: 'POST',
-        body: JSON.stringify({ name, mobile, email: email || undefined, password, role }),
+        body: JSON.stringify({
+          name,
+          mobile,
+          email: email || undefined,
+          password,
+          role,
+          otp: otp || undefined,
+          referredBy: referredBy || undefined,
+        }),
       });
       saveAuth(res.accessToken, res.user);
       notifyAuthChanged(res.user);
@@ -133,55 +172,82 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
     }
   }
 
-  function handleLogout() {
+  function confirmLogout() {
     clearAuth();
     notifyAuthChanged(null);
+    setShowLogoutConfirm(false);
+    setThankYouBanner(true);
+    setTimeout(() => setThankYouBanner(false), 5000);
   }
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-          <Link href="/" className="flex items-center gap-2 text-lg font-bold text-slate-900">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white">
-              <Car className="h-5 w-5" />
-            </span>
-            <span>Parking Spot</span>
+      <header className="sticky top-0 z-40 border-b border-sky-100 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-2.5">
+          <Link
+            href={user?.role === 'OWNER' ? '/owner' : '/'}
+            className="flex items-center gap-2.5"
+          >
+            <img src="/logo.png" alt="City Parking India" className="h-9 w-auto object-contain" />
+            <div className="leading-tight">
+              <span className="block text-base font-extrabold text-[#0A2E5C]">
+                City Parking <span className="text-[#56B400]">India</span>
+              </span>
+              <span className="hidden sm:block text-[10px] font-medium text-slate-500">
+                Find Your Spot. Park with Ease.
+              </span>
+            </div>
           </Link>
 
-          <nav className="flex items-center gap-2 sm:gap-4 text-sm font-medium">
-            <Link href="/" className="rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
-              Find Parking
-            </Link>
-            {user && (
-              <Link href="/bookings" className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
-                <CalendarCheck className="h-4 w-4" />
-                <span className="hidden sm:inline">My Bookings</span>
+          <nav className="flex items-center gap-2 sm:gap-3 text-sm font-medium">
+            {user?.role === 'CUSTOMER' && (
+              <>
+                <Link href="/" className="rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-sky-50">
+                  Find Parking
+                </Link>
+                <Link
+                  href="/bookings"
+                  className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-sky-50"
+                >
+                  <UserCircle className="h-4 w-4 text-[#0052A5]" />
+                  <span>Profile</span>
+                </Link>
+              </>
+            )}
+
+            {user?.role === 'OWNER' && (
+              <Link
+                href="/owner"
+                className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-sky-50"
+              >
+                <Building2 className="h-4 w-4 text-[#0052A5]" />
+                <span>Owner Portal</span>
               </Link>
             )}
-            {(user?.role === 'OWNER' || user?.role === 'ADMIN') && (
-              <Link href="/owner" className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
-                <Building2 className="h-4 w-4" />
-                <span className="hidden sm:inline">Owner Portal</span>
-              </Link>
-            )}
+
             {user?.role === 'ADMIN' && (
-              <Link href="/admin" className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
-                <ShieldCheck className="h-4 w-4" />
-                <span className="hidden sm:inline">Admin</span>
-              </Link>
-            )}
-            {(user?.role === 'GUARD' || user?.role === 'ADMIN') && (
-              <Link href="/guard" className="rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100">
-                <span className="hidden sm:inline">Guard Gate</span>
-              </Link>
+              <>
+                <Link href="/" className="rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-sky-50">
+                  Find Parking
+                </Link>
+                <Link href="/owner" className="rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-sky-50">
+                  Owner Portal
+                </Link>
+                <Link
+                  href="/admin"
+                  className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-sky-50"
+                >
+                  <ShieldCheck className="h-4 w-4 text-[#0052A5]" />
+                  <span>Admin</span>
+                </Link>
+              </>
             )}
 
             {user ? (
               <div className="relative flex items-center gap-2 pl-2 border-l border-slate-200">
                 <button
                   onClick={handleToggleNotifs}
-                  className="relative rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+                  className="relative rounded-lg p-1.5 text-slate-600 hover:bg-sky-50"
                   title="Notifications"
                 >
                   <Bell className="h-4 w-4" />
@@ -208,11 +274,11 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                     )}
                   </div>
                 )}
-                <span className="hidden md:inline rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
-                  {user.name} ({user.role})
+                <span className="hidden md:inline rounded-full bg-sky-50 border border-sky-200 px-2.5 py-1 text-xs font-semibold text-[#0A2E5C]">
+                  {user.name}
                 </span>
                 <button
-                  onClick={handleLogout}
+                  onClick={() => setShowLogoutConfirm(true)}
                   className="flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   <LogOut className="h-3.5 w-3.5" />
@@ -220,41 +286,103 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                 </button>
               </div>
             ) : (
-              <button
-                onClick={() => setShowModal(true)}
-                className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                Sign In
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setRole('CUSTOMER');
+                    setAuthTab('SIGNIN');
+                    setShowModal(true);
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg bg-[#0052A5] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0A2E5C]"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  Driver Sign In
+                </button>
+                <button
+                  onClick={() => {
+                    setRole('OWNER');
+                    setAuthTab('SIGNIN');
+                    setShowModal(true);
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg border border-[#56B400] bg-lime-50 px-3 py-1.5 text-xs font-semibold text-[#3a7a00] hover:bg-lime-100"
+                >
+                  <Building2 className="h-3.5 w-3.5" />
+                  Owner Sign In
+                </button>
+              </div>
             )}
           </nav>
         </div>
       </header>
 
+      {thankYouBanner && (
+        <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-2.5 text-center text-sm text-emerald-800 flex items-center justify-center gap-2">
+          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+          <span>Thank you for using City Parking India! Drive safe and see you again soon.</span>
+        </div>
+      )}
+
+      {showLogoutConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl space-y-4">
+            <h3 className="text-base font-bold text-slate-900">Confirm Logout</h3>
+            <p className="text-sm text-slate-600">
+              Are you sure you want to log out of your City Parking India account?
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setShowLogoutConfirm(false)}
+                className="flex-1 rounded-xl border border-slate-200 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Stay Signed In
+              </button>
+              <button
+                onClick={confirmLogout}
+                className="flex-1 rounded-xl bg-red-600 py-2 text-xs font-semibold text-white hover:bg-red-700"
+              >
+                Yes, Logout
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <div className="flex gap-2">
                 <button
-                  onClick={() => { setAuthTab('SIGNIN'); setError(''); }}
+                  onClick={() => {
+                    setAuthTab('SIGNIN');
+                    setError('');
+                  }}
                   className={`rounded-lg px-3 py-1.5 text-sm font-bold ${
-                    authTab === 'SIGNIN' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                    authTab === 'SIGNIN'
+                      ? 'bg-[#0052A5] text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
                   }`}
                 >
-                  Sign In
+                  {role === 'OWNER' ? 'Owner Sign In' : 'Driver Sign In'}
                 </button>
                 <button
-                  onClick={() => { setAuthTab('SIGNUP'); setError(''); }}
+                  onClick={() => {
+                    setAuthTab('SIGNUP');
+                    setError('');
+                  }}
                   className={`rounded-lg px-3 py-1.5 text-sm font-bold ${
-                    authTab === 'SIGNUP' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                    authTab === 'SIGNUP'
+                      ? 'bg-[#56B400] text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
                   }`}
                 >
                   Create Account
                 </button>
               </div>
-              <button onClick={() => setShowModal(false)} className="text-sm text-slate-500 hover:text-slate-700">
+              <button
+                onClick={() => setShowModal(false)}
+                className="text-sm text-slate-500 hover:text-slate-700"
+              >
                 Close
               </button>
             </div>
@@ -275,12 +403,6 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                   >
                     Space Owner
                   </button>
-                  <button
-                    onClick={() => handleVerifyOtp('+919999900004')}
-                    className="rounded-md bg-white border border-amber-300 px-2 py-1 font-medium hover:bg-amber-100"
-                  >
-                    Security Guard
-                  </button>
                 </div>
               </div>
             )}
@@ -290,18 +412,29 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                 <div className="flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
                   <button
                     type="button"
-                    onClick={() => { setLoginMethod('PASSWORD'); setError(''); }}
+                    onClick={() => {
+                      setLoginMethod('PASSWORD');
+                      setError('');
+                    }}
                     className={`flex-1 rounded-md py-1.5 ${
-                      loginMethod === 'PASSWORD' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-600'
+                      loginMethod === 'PASSWORD'
+                        ? 'bg-white shadow-sm text-slate-900'
+                        : 'text-slate-600'
                     }`}
                   >
                     Password
                   </button>
                   <button
                     type="button"
-                    onClick={() => { setLoginMethod('OTP'); setOtpSent(false); setError(''); }}
+                    onClick={() => {
+                      setLoginMethod('OTP');
+                      setOtpSent(false);
+                      setError('');
+                    }}
                     className={`flex-1 rounded-md py-1.5 ${
-                      loginMethod === 'OTP' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-600'
+                      loginMethod === 'OTP'
+                        ? 'bg-white shadow-sm text-slate-900'
+                        : 'text-slate-600'
                     }`}
                   >
                     Email / Mobile OTP
@@ -336,7 +469,7 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                     <button
                       disabled={loading}
                       type="submit"
-                      className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                      className="w-full rounded-lg bg-[#0052A5] py-2.5 text-sm font-semibold text-white hover:bg-[#0A2E5C] disabled:opacity-50"
                     >
                       {loading ? 'Signing In...' : 'Sign In'}
                     </button>
@@ -358,7 +491,7 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                       <button
                         disabled={loading || !identifier.trim()}
                         onClick={handleRequestOtp}
-                        className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                        className="w-full rounded-lg bg-[#0052A5] py-2.5 text-sm font-semibold text-white hover:bg-[#0A2E5C] disabled:opacity-50"
                       >
                         {loading ? 'Sending...' : 'Send OTP'}
                       </button>
@@ -378,7 +511,7 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                         <button
                           disabled={loading}
                           onClick={() => handleVerifyOtp()}
-                          className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          className="w-full rounded-lg bg-[#56B400] py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                         >
                           {loading ? 'Verifying...' : 'Verify & Sign In'}
                         </button>
@@ -405,12 +538,11 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                     <label className="block text-xs font-semibold text-slate-700 mb-1">I am a</label>
                     <select
                       value={role}
-                      onChange={(e) => setRole(e.target.value as 'CUSTOMER' | 'OWNER' | 'GUARD')}
+                      onChange={(e) => setRole(e.target.value as 'CUSTOMER' | 'OWNER')}
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                     >
                       <option value="CUSTOMER">Driver / Customer</option>
                       <option value="OWNER">Parking Owner</option>
-                      <option value="GUARD">Security Guard</option>
                     </select>
                   </div>
                 </div>
@@ -426,33 +558,69 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
-                  <input
-                    required
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    placeholder="you@example.com"
-                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      required
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      placeholder="you@example.com"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSendSignupOtp}
+                      className="rounded-lg border border-blue-200 bg-sky-50 px-2.5 py-2 text-xs font-semibold text-[#0052A5] hover:bg-sky-100 shrink-0"
+                    >
+                      {signupOtpSent ? 'Resend OTP' : 'Verify OTP'}
+                    </button>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Create Password (min 6 chars)
-                  </label>
-                  <input
-                    required
-                    minLength={6}
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    placeholder="Create a password"
-                  />
+                {signupOtpSent && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Verification OTP (sent to email/phone)
+                    </label>
+                    <input
+                      required
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      placeholder="6-digit verification code"
+                    />
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Password (min 6 chars)
+                    </label>
+                    <input
+                      required
+                      minLength={6}
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      placeholder="Create password"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Referral Code (Optional)
+                    </label>
+                    <input
+                      value={referredBy}
+                      onChange={(e) => setReferredBy(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase"
+                      placeholder="CITY-XXXXXX"
+                    />
+                  </div>
                 </div>
                 <button
                   disabled={loading}
                   type="submit"
-                  className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  className="w-full rounded-lg bg-[#56B400] py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                 >
                   {loading ? 'Creating Account...' : 'Create Account'}
                 </button>

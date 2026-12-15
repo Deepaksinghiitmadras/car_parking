@@ -1,18 +1,25 @@
-export type UserRole = 'CUSTOMER' | 'OWNER' | 'ADMIN' | 'GUARD';
+export type UserRole = 'CUSTOMER' | 'OWNER' | 'ADMIN';
 
 export type ListingStatus =
   | 'DRAFT'
   | 'SUBMITTED'
   | 'UNDER_REVIEW'
   | 'CHANGES_REQUIRED'
+  | 'RATE_PROPOSED'
   | 'APPROVED'
   | 'PAUSED'
   | 'REJECTED'
   | 'SUSPENDED';
 
-export type ParkingType = 'COVERED' | 'OPEN' | 'BASEMENT' | 'STILT';
+export type ParkingType = 'COVERED' | 'OPEN' | 'STILT' | 'BASEMENT';
 
-export type VehicleType = 'HATCHBACK' | 'SEDAN' | 'SUV' | 'TWO_WHEELER';
+export type VehicleType =
+  | 'BIKE'
+  | 'ACTIVA'
+  | 'ELECTRIC_ACTIVA'
+  | 'HATCHBACK'
+  | 'SEDAN'
+  | 'SUV';
 
 export type BookingStatus =
   | 'HOLD'

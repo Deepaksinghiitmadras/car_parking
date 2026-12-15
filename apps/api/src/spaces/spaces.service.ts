@@ -19,6 +19,7 @@ export interface SearchSpacesQuery {
   vehicleType?: VehicleType;
   parkingType?: ParkingType;
   evCharging?: boolean;
+  carCleaning?: boolean;
 }
 
 export interface CreateSpaceDto {
@@ -26,17 +27,28 @@ export interface CreateSpaceDto {
   address: string;
   locality: string;
   city: string;
+  state?: string;
   pinCode: string;
   lat: number;
   lng: number;
   visitorRules?: string;
   title: string;
   slotReference: string;
+  flatNumber?: string;
   floorLabel?: string;
   parkingType: ParkingType;
   supportedVehicles: VehicleType[];
   dimensions?: string;
   facilities?: string[];
+  ownerContact?: string;
+  guardName?: string;
+  guardContact?: string;
+  evChargingCostInr?: number;
+  carCleaningCostInr?: number;
+  weekdaySchedule?: Record<string, unknown>;
+  supportsMonthly?: boolean;
+  monthlyRateInr?: number;
+  estimatedRateInr?: number;
   accessInstructions?: string;
   permissionDocUrl?: string;
   primaryPhotoUrl?: string;
@@ -102,6 +114,10 @@ export class SpacesService {
       conditions.push(`'EV_CHARGING' = ANY(ps.facilities)`);
     }
 
+    if (query.carCleaning) {
+      conditions.push(`'CAR_CLEANING' = ANY(ps.facilities)`);
+    }
+
     if (query.startAt && query.endAt) {
       const start = new Date(query.startAt);
       const end = new Date(query.endAt);
@@ -156,6 +172,10 @@ export class SpacesService {
         ps.facilities,
         ps.hourly_rate_inr,
         ps.commission_percent,
+        ps.ev_charging_cost_inr,
+        ps.car_cleaning_cost_inr,
+        ps.supports_monthly,
+        ps.monthly_rate_inr,
         ps.status,
         p.society_name,
         p.address,
@@ -268,11 +288,30 @@ export class SpacesService {
   }
 
   async createSpace(ownerId: string, dto: CreateSpaceDto) {
+    const kycCheck = await this.db.query<{
+      aadhaar_name: string | null;
+      address: string | null;
+      doc_url: string | null;
+    }>(
+      `SELECT aadhaar_name, address, doc_url FROM owner_profiles WHERE user_id = $1`,
+      [ownerId],
+    );
+    if (
+      kycCheck.rows.length === 0 ||
+      !kycCheck.rows[0].aadhaar_name ||
+      !kycCheck.rows[0].address ||
+      !kycCheck.rows[0].doc_url
+    ) {
+      throw new BadRequestException(
+        'Please complete your Owner KYC details (Full Name as per Aadhaar, Address, and Document) before submitting a parking space.',
+      );
+    }
+
     return this.db.transaction(async (client) => {
       const propRes = await client.query<{ id: string }>(
         `
-        INSERT INTO properties (society_name, address, locality, city, pin_code, lat, lng, geo_point, permission_status, permission_doc_url, visitor_rules)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, ST_SetSRID(ST_MakePoint($7, $6), 4326)::geography, 'PENDING', $8, $9)
+        INSERT INTO properties (society_name, address, locality, city, state, pin_code, lat, lng, geo_point, permission_status, permission_doc_url, visitor_rules)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, ST_SetSRID(ST_MakePoint($8, $7), 4326)::geography, 'PENDING', $9, $10)
         RETURNING id
         `,
         [
@@ -280,6 +319,7 @@ export class SpacesService {
           dto.address,
           dto.locality,
           dto.city,
+          dto.state || 'Uttar Pradesh',
           dto.pinCode,
           dto.lat,
           dto.lng,
@@ -294,10 +334,12 @@ export class SpacesService {
       const spaceRes = await client.query(
         `
         INSERT INTO parking_spaces (
-          listing_code, property_id, owner_id, title, slot_reference, floor_label,
-          parking_type, supported_vehicles, dimensions, facilities, access_instructions, status
+          listing_code, property_id, owner_id, title, slot_reference, flat_number, floor_label,
+          parking_type, supported_vehicles, dimensions, facilities, owner_contact, guard_name, guard_contact,
+          ev_charging_cost_inr, car_cleaning_cost_inr, weekday_schedule, supports_monthly, monthly_rate_inr,
+          estimated_rate_inr, hourly_rate_inr, commission_percent, access_instructions, status
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, 10, $22, $23)
         RETURNING *
         `,
         [
@@ -306,11 +348,22 @@ export class SpacesService {
           ownerId,
           dto.title,
           dto.slotReference,
+          dto.flatNumber || null,
           dto.floorLabel || null,
           dto.parkingType,
           dto.supportedVehicles,
           dto.dimensions || null,
           dto.facilities || [],
+          dto.ownerContact || null,
+          dto.guardName || null,
+          dto.guardContact || null,
+          dto.evChargingCostInr || 0,
+          dto.carCleaningCostInr || 0,
+          JSON.stringify(dto.weekdaySchedule || {}),
+          Boolean(dto.supportsMonthly),
+          dto.monthlyRateInr || null,
+          dto.estimatedRateInr || null,
+          dto.estimatedRateInr || 30,
           dto.accessInstructions || null,
           status,
         ],
@@ -418,6 +471,86 @@ export class SpacesService {
       [spaceId, storageUrl.trim(), photoType, isPrimary],
     );
     return res.rows[0];
+  }
+
+  async resubmitSpace(
+    ownerId: string,
+    spaceId: string,
+    dto: Partial<CreateSpaceDto>,
+  ) {
+    await this.assertOwnership(ownerId, spaceId);
+    const res = await this.db.query(
+      `UPDATE parking_spaces SET
+         title = COALESCE($2, title),
+         slot_reference = COALESCE($3, slot_reference),
+         flat_number = COALESCE($4, flat_number),
+         dimensions = COALESCE($5, dimensions),
+         access_instructions = COALESCE($6, access_instructions),
+         owner_contact = COALESCE($7, owner_contact),
+         guard_name = COALESCE($8, guard_name),
+         guard_contact = COALESCE($9, guard_contact),
+         estimated_rate_inr = COALESCE($10, estimated_rate_inr),
+         status = 'SUBMITTED',
+         updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [
+        spaceId,
+        dto.title || null,
+        dto.slotReference || null,
+        dto.flatNumber || null,
+        dto.dimensions || null,
+        dto.accessInstructions || null,
+        dto.ownerContact || null,
+        dto.guardName || null,
+        dto.guardContact || null,
+        dto.estimatedRateInr ?? null,
+      ],
+    );
+    await this.db.query(
+      `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata)
+       VALUES ($1, 'SPACE_RESUBMITTED', 'PARKING_SPACE', $2, '{}'::jsonb)`,
+      [ownerId, spaceId],
+    );
+    return res.rows[0];
+  }
+
+  async respondToRateProposal(ownerId: string, spaceId: string, accept: boolean) {
+    await this.assertOwnership(ownerId, spaceId);
+    if (accept) {
+      const res = await this.db.query(
+        `UPDATE parking_spaces
+         SET hourly_rate_inr = COALESCE(proposed_rate_inr, hourly_rate_inr),
+             status = 'APPROVED',
+             updated_at = NOW()
+         WHERE id = $1 AND status = 'RATE_PROPOSED'
+         RETURNING *`,
+        [spaceId],
+      );
+      if (res.rows.length === 0) {
+        throw new BadRequestException('No pending rate proposal found for this space');
+      }
+      await this.db.query(
+        `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata)
+         VALUES ($1, 'OWNER_ACCEPTED_RATE', 'PARKING_SPACE', $2, $3)`,
+        [ownerId, spaceId, JSON.stringify({ hourlyRateInr: res.rows[0].hourly_rate_inr })],
+      );
+      return res.rows[0];
+    }
+
+    const res = await this.db.query(
+      `UPDATE parking_spaces SET status = 'CHANGES_REQUIRED', admin_remarks = 'Owner requested rate revision', updated_at = NOW()
+       WHERE id = $1 AND status = 'RATE_PROPOSED' RETURNING *`,
+      [spaceId],
+    );
+    return res.rows[0];
+  }
+
+  async getOfferBanner() {
+    const res = await this.db.query<{ value: string }>(
+      `SELECT value FROM site_settings WHERE key = 'offer_banner'`,
+    );
+    return { banner: res.rows[0]?.value || '' };
   }
 
   async togglePause(ownerId: string, spaceId: string, pause: boolean) {

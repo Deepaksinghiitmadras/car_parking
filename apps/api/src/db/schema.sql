@@ -16,6 +16,59 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_photo_url TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code VARCHAR(24);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by VARCHAR(24);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS coins INTEGER NOT NULL DEFAULT 50;
+
+ALTER TABLE owner_profiles ADD COLUMN IF NOT EXISTS aadhaar_name VARCHAR(160);
+ALTER TABLE owner_profiles ADD COLUMN IF NOT EXISTS doc_type VARCHAR(40);
+ALTER TABLE owner_profiles ADD COLUMN IF NOT EXISTS doc_url TEXT;
+
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS state VARCHAR(80) DEFAULT 'Uttar Pradesh';
+
+ALTER TABLE parking_spaces ADD COLUMN IF NOT EXISTS flat_number VARCHAR(40);
+ALTER TABLE parking_spaces ADD COLUMN IF NOT EXISTS owner_contact VARCHAR(20);
+ALTER TABLE parking_spaces ADD COLUMN IF NOT EXISTS guard_name VARCHAR(120);
+ALTER TABLE parking_spaces ADD COLUMN IF NOT EXISTS guard_contact VARCHAR(20);
+ALTER TABLE parking_spaces ADD COLUMN IF NOT EXISTS ev_charging_cost_inr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE parking_spaces ADD COLUMN IF NOT EXISTS car_cleaning_cost_inr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE parking_spaces ADD COLUMN IF NOT EXISTS weekday_schedule JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE parking_spaces ADD COLUMN IF NOT EXISTS supports_monthly BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE parking_spaces ADD COLUMN IF NOT EXISTS monthly_rate_inr INTEGER;
+ALTER TABLE parking_spaces ADD COLUMN IF NOT EXISTS estimated_rate_inr INTEGER;
+ALTER TABLE parking_spaces ADD COLUMN IF NOT EXISTS proposed_rate_inr INTEGER;
+ALTER TABLE parking_spaces ADD COLUMN IF NOT EXISTS admin_remarks TEXT;
+ALTER TABLE parking_spaces ALTER COLUMN commission_percent SET DEFAULT 10;
+
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS verification_code VARCHAR(12);
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS include_ev_charging BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS include_car_cleaning BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE payouts ADD COLUMN IF NOT EXISTS space_id UUID REFERENCES parking_spaces(id) ON DELETE SET NULL;
+
+ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS max_uses INTEGER;
+ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS used_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id) ON DELETE CASCADE;
+
+CREATE TABLE IF NOT EXISTS support_messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  ticket_id UUID NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+  sender_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  sender_role VARCHAR(20) NOT NULL,
+  message TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS site_settings (
+  key VARCHAR(64) PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO site_settings (key, value)
+VALUES ('offer_banner', '🎉 Flat 20% OFF your first booking! Use code FIRST50 at checkout.')
+ON CONFLICT (key) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS owner_profiles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -288,12 +341,12 @@ VALUES
     'B2-047',
     'Basement 2',
     'BASEMENT',
-    ARRAY['HATCHBACK','SEDAN','SUV'],
+    ARRAY['BIKE','ACTIVA','ELECTRIC_ACTIVA','HATCHBACK','SEDAN','SUV'],
     '16ft x 8ft (Max height 6.8ft)',
-    ARRAY['CCTV','COVERED','LIFT_PROXIMITY','SECURITY_DESK'],
+    ARRAY['CCTV','COVERED','LIFT_PROXIMITY','SECURITY_DESK','EV_CHARGING','CAR_CLEANING'],
     'Enter via Gate 1 ramp, turn left to B2 pillar 14. Bay B2-047 is marked in yellow.',
     25,
-    20,
+    10,
     'APPROVED'
   ),
   (
@@ -305,12 +358,12 @@ VALUES
     'S1-12',
     'Stilt',
     'STILT',
-    ARRAY['HATCHBACK','SEDAN'],
+    ARRAY['BIKE','ACTIVA','HATCHBACK','SEDAN'],
     '14ft x 7.5ft',
     ARRAY['CCTV','LIGHTING','SECURITY_DESK'],
-    '2 min walk to Sector 18 Metro Gate 2. Guard will scan QR at boom barrier.',
+    '2 min walk to Sector 18 Metro Gate 2. Share 6-digit code at entry.',
     35,
-    20,
+    10,
     'APPROVED'
   )
 ON CONFLICT (listing_code) DO NOTHING;

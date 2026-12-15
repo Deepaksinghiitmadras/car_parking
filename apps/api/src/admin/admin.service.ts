@@ -28,17 +28,55 @@ export class AdminService {
     };
   }
 
-  async listAllSpaces(status?: ListingStatus) {
+  async listAllSpaces(filters: {
+    status?: ListingStatus;
+    city?: string;
+    state?: string;
+    locality?: string;
+    pinCode?: string;
+    q?: string;
+  }) {
     const params: unknown[] = [];
-    let where = '';
-    if (status) {
-      params.push(status);
-      where = `WHERE ps.status = $1`;
+    const conds: string[] = [];
+    if (filters.status) {
+      params.push(filters.status);
+      conds.push(`ps.status = $${params.length}`);
     }
+    if (filters.city?.trim()) {
+      params.push(`%${filters.city.trim()}%`);
+      conds.push(`p.city ILIKE $${params.length}`);
+    }
+    if (filters.state?.trim()) {
+      params.push(`%${filters.state.trim()}%`);
+      conds.push(`COALESCE(p.state, '') ILIKE $${params.length}`);
+    }
+    if (filters.locality?.trim()) {
+      params.push(`%${filters.locality.trim()}%`);
+      conds.push(`p.locality ILIKE $${params.length}`);
+    }
+    if (filters.pinCode?.trim()) {
+      params.push(`%${filters.pinCode.trim()}%`);
+      conds.push(`p.pin_code ILIKE $${params.length}`);
+    }
+    if (filters.q?.trim()) {
+      params.push(`%${filters.q.trim()}%`);
+      const i = params.length;
+      conds.push(`(
+        ps.listing_code ILIKE $${i}
+        OR ps.title ILIKE $${i}
+        OR ps.slot_reference ILIKE $${i}
+        OR u.mobile ILIKE $${i}
+        OR u.name ILIKE $${i}
+        OR EXISTS (SELECT 1 FROM bookings b WHERE b.space_id = ps.id AND b.vehicle_registration ILIKE $${i})
+      )`);
+    }
+    const where = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
     const res = await this.db.query(
       `
-      SELECT ps.*, p.society_name, p.locality, p.city, p.permission_status, p.permission_doc_url,
+      SELECT ps.*, p.society_name, p.address, p.locality, p.city, p.state, p.pin_code,
+             p.permission_status, p.permission_doc_url,
              u.name AS owner_name, u.mobile AS owner_mobile,
+             op.aadhaar_name, op.doc_type AS kyc_doc_type, op.doc_url AS kyc_doc_url, op.identity_status AS kyc_status,
              COALESCE(
                (SELECT json_agg(json_build_object('id', ph.id, 'storage_url', ph.storage_url, 'photo_type', ph.photo_type, 'is_primary', ph.is_primary))
                 FROM parking_photos ph WHERE ph.space_id = ps.id),
@@ -47,6 +85,7 @@ export class AdminService {
       FROM parking_spaces ps
       JOIN properties p ON p.id = ps.property_id
       JOIN users u ON u.id = ps.owner_id
+      LEFT JOIN owner_profiles op ON op.user_id = u.id
       ${where}
       ORDER BY ps.created_at DESC
       `,
@@ -62,24 +101,30 @@ export class AdminService {
       status: ListingStatus;
       permissionStatus?: 'PENDING' | 'VERIFIED' | 'REJECTED';
       hourlyRateInr?: number;
+      proposedRateInr?: number;
       commissionPercent?: number;
+      adminRemarks?: string;
       note?: string;
     },
   ) {
     return this.db.transaction(async (client) => {
-      const spaceRes = await client.query<{ property_id: string }>(
+      const spaceRes = await client.query<{ property_id: string; owner_id: string; title: string }>(
         `UPDATE parking_spaces
          SET status = $2,
              hourly_rate_inr = COALESCE($3, hourly_rate_inr),
-             commission_percent = COALESCE($4, commission_percent),
+             proposed_rate_inr = COALESCE($4, proposed_rate_inr),
+             commission_percent = COALESCE($5, commission_percent),
+             admin_remarks = COALESCE($6, admin_remarks),
              updated_at = NOW()
          WHERE id = $1
-         RETURNING property_id`,
+         RETURNING property_id, owner_id, title`,
         [
           spaceId,
           body.status,
           body.hourlyRateInr ?? null,
+          body.proposedRateInr ?? null,
           body.commissionPercent ?? null,
+          body.adminRemarks ?? body.note ?? null,
         ],
       );
       if (spaceRes.rows.length === 0) {
@@ -94,6 +139,19 @@ export class AdminService {
       }
 
       await client.query(
+        `INSERT INTO notifications (user_id, title, body) VALUES ($1, $2, $3)`,
+        [
+          spaceRes.rows[0].owner_id,
+          `Listing Update: ${spaceRes.rows[0].title}`,
+          body.status === 'RATE_PROPOSED'
+            ? `Admin proposed ₹${body.proposedRateInr}/hr. Review and accept in Owner Portal.`
+            : body.adminRemarks
+            ? `Status: ${body.status}. Remark: ${body.adminRemarks}`
+            : `Listing status updated to ${body.status}.`,
+        ],
+      );
+
+      await client.query(
         `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata)
          VALUES ($1, 'ADMIN_SPACE_REVIEW', 'PARKING_SPACE', $2, $3)`,
         [adminId, spaceId, JSON.stringify(body)],
@@ -101,6 +159,19 @@ export class AdminService {
 
       return { updated: true, spaceId, status: body.status };
     });
+  }
+
+  async getSpaceAuditLogs(spaceId: string) {
+    const res = await this.db.query(
+      `SELECT al.*, u.name AS actor_name, u.role AS actor_role
+       FROM audit_logs al
+       LEFT JOIN users u ON u.id = al.actor_id
+       WHERE al.entity_id = $1
+       ORDER BY al.created_at DESC
+       LIMIT 50`,
+      [spaceId],
+    );
+    return res.rows;
   }
 
   async listRecentBookings() {
@@ -137,6 +208,9 @@ export class AdminService {
     const res = await this.db.query(
       `
       SELECT
+        ps.id AS space_id,
+        ps.listing_code,
+        ps.title AS space_title,
         u.id AS owner_id,
         u.name AS owner_name,
         u.mobile AS owner_mobile,
@@ -146,12 +220,12 @@ export class AdminService {
         COALESCE(SUM(b.parking_charge_inr), 0)::integer AS gross_inr,
         COALESCE(SUM(b.platform_fee_inr), 0)::integer AS fees_inr,
         COALESCE(SUM(b.owner_share_inr), 0)::integer AS earned_inr,
-        COALESCE((SELECT SUM(p.net_inr) FROM payouts p WHERE p.owner_id = u.id AND p.status = 'PAID'), 0)::integer AS paid_inr
-      FROM users u
-      JOIN parking_spaces ps ON ps.owner_id = u.id
+        COALESCE((SELECT SUM(p.net_inr) FROM payouts p WHERE p.space_id = ps.id AND p.status = 'PAID'), 0)::integer AS paid_inr
+      FROM parking_spaces ps
+      JOIN users u ON u.id = ps.owner_id
       LEFT JOIN owner_profiles op ON op.user_id = u.id
       LEFT JOIN bookings b ON b.space_id = ps.id AND b.status IN ('CONFIRMED', 'CHECKED_IN', 'COMPLETED')
-      GROUP BY u.id, u.name, u.mobile, op.identity_status, op.payout_profile_reference, op.address
+      GROUP BY ps.id, ps.listing_code, ps.title, u.id, u.name, u.mobile, op.identity_status, op.payout_profile_reference, op.address
       ORDER BY earned_inr DESC
       `,
     );
@@ -180,19 +254,34 @@ export class AdminService {
     return { ownerId, identityStatus };
   }
 
-  async settleOwnerPayout(adminId: string, ownerId: string, amountInr: number) {
+  async settleOwnerPayout(
+    adminId: string,
+    ownerId: string,
+    amountInr: number,
+    spaceId?: string,
+  ) {
     const batchRef = `BATCH-${Date.now()}`;
     const res = await this.db.query(
-      `INSERT INTO payouts (owner_id, batch_reference, gross_inr, fees_inr, net_inr, status)
-       VALUES ($1, $2, $3, 0, $3, 'PAID') RETURNING *`,
-      [ownerId, batchRef, amountInr],
+      `INSERT INTO payouts (owner_id, space_id, batch_reference, gross_inr, fees_inr, net_inr, status)
+       VALUES ($1, $2, $3, $4, 0, $4, 'PAID') RETURNING *`,
+      [ownerId, spaceId || null, batchRef, amountInr],
     );
     await this.db.query(
       `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata)
        VALUES ($1, 'OWNER_PAYOUT_SETTLED', 'PAYOUT', $2, $3)`,
-      [adminId, res.rows[0].id, JSON.stringify({ ownerId, amountInr, batchRef })],
+      [adminId, res.rows[0].id, JSON.stringify({ ownerId, spaceId, amountInr, batchRef })],
     );
     return res.rows[0];
+  }
+
+  async updateOfferBanner(banner: string) {
+    await this.db.query(
+      `INSERT INTO site_settings (key, value, updated_at)
+       VALUES ('offer_banner', $1, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
+      [banner.trim()],
+    );
+    return { banner: banner.trim() };
   }
 
   async listPromos() {
@@ -206,14 +295,51 @@ export class AdminService {
     code: string;
     discountPercent: number;
     maxDiscountInr: number;
+    maxUses?: number;
   }) {
     const res = await this.db.query(
-      `INSERT INTO promo_codes (code, discount_percent, max_discount_inr)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (code) DO UPDATE SET discount_percent = $2, max_discount_inr = $3, is_active = TRUE
+      `INSERT INTO promo_codes (code, discount_percent, max_discount_inr, max_uses)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (code) DO UPDATE SET
+         discount_percent = $2,
+         max_discount_inr = $3,
+         max_uses = $4,
+         is_active = TRUE
        RETURNING *`,
-      [body.code.trim().toUpperCase(), body.discountPercent, body.maxDiscountInr],
+      [
+        body.code.trim().toUpperCase(),
+        body.discountPercent,
+        body.maxDiscountInr,
+        body.maxUses ?? null,
+      ],
     );
     return res.rows[0];
+  }
+
+  async updatePromo(
+    id: string,
+    body: { discountPercent?: number; maxDiscountInr?: number; maxUses?: number | null; isActive?: boolean },
+  ) {
+    const res = await this.db.query(
+      `UPDATE promo_codes SET
+         discount_percent = COALESCE($2, discount_percent),
+         max_discount_inr = COALESCE($3, max_discount_inr),
+         max_uses = COALESCE($4, max_uses),
+         is_active = COALESCE($5, is_active)
+       WHERE id = $1 RETURNING *`,
+      [
+        id,
+        body.discountPercent ?? null,
+        body.maxDiscountInr ?? null,
+        body.maxUses ?? null,
+        body.isActive ?? null,
+      ],
+    );
+    return res.rows[0];
+  }
+
+  async deletePromo(id: string) {
+    await this.db.query(`DELETE FROM promo_codes WHERE id = $1`, [id]);
+    return { deleted: true };
   }
 }

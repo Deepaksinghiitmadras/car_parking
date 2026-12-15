@@ -17,6 +17,11 @@ import { ParkingType, VehicleType } from '@parkingspot/shared';
 export class SpacesController {
   constructor(private readonly spacesService: SpacesService) {}
 
+  @Get('offer-banner')
+  getOfferBanner() {
+    return this.spacesService.getOfferBanner();
+  }
+
   @UseGuards(JwtAuthGuard)
   @Get('search')
   search(
@@ -29,6 +34,7 @@ export class SpacesController {
     @Query('vehicleType') vehicleType?: VehicleType,
     @Query('parkingType') parkingType?: ParkingType,
     @Query('evCharging') evCharging?: string,
+    @Query('carCleaning') carCleaning?: string,
   ) {
     return this.spacesService.searchSpaces({
       q,
@@ -40,6 +46,7 @@ export class SpacesController {
       vehicleType,
       parkingType,
       evCharging: evCharging === 'true',
+      carCleaning: carCleaning === 'true',
     });
   }
 
@@ -106,6 +113,28 @@ export class SpacesController {
   @Post('upload-url')
   getUploadUrl(@Body() body: { filename: string; contentType: string }) {
     return this.spacesService.getUploadUrl(body.filename, body.contentType);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN')
+  @Patch(':id/resubmit')
+  resubmit(
+    @Req() req: { user: { sub: string } },
+    @Param('id') id: string,
+    @Body() dto: Partial<CreateSpaceDto>,
+  ) {
+    return this.spacesService.resubmitSpace(req.user.sub, id, dto);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN')
+  @Patch(':id/rate-response')
+  respondRate(
+    @Req() req: { user: { sub: string } },
+    @Param('id') id: string,
+    @Body() body: { accept: boolean },
+  ) {
+    return this.spacesService.respondToRateProposal(req.user.sub, id, body.accept);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
