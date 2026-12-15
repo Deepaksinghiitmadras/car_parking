@@ -1,5 +1,9 @@
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
+const RAW_API_BASE = (
+  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api'
+).replace(/\/+$/, '');
+const API_BASE = RAW_API_BASE.endsWith('/api')
+  ? RAW_API_BASE
+  : `${RAW_API_BASE}/api`;
 
 export interface AuthUser {
   id: string;
@@ -51,10 +55,17 @@ export async function apiFetch<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new Error(
+      'Unable to reach the server. If this is the first request, the backend may be waking up—please retry in a few seconds.',
+    );
+  }
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));

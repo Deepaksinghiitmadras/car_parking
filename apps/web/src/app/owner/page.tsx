@@ -2,8 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Plus, ImagePlus, LocateFixed, CheckCircle2, Search, AlertTriangle } from 'lucide-react';
+import { Plus, ImagePlus, LocateFixed, CheckCircle2, Search, AlertTriangle, QrCode } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
+import { QrScannerModal } from '@/components/QrScannerModal';
 import { apiFetch, AuthUser } from '@/lib/api';
 
 const PinPickerMap = dynamic(
@@ -39,6 +40,8 @@ interface OwnerBooking {
   end_at: string;
   status: string;
   owner_share_inr: number;
+  checked_in_at?: string | null;
+  checked_out_at?: string | null;
 }
 
 interface VerifiedCustomerResult {
@@ -48,6 +51,8 @@ interface VerifiedCustomerResult {
   status: string;
   vehicle_registration: string;
   vehicle_type: string;
+  checked_in_at?: string | null;
+  checked_out_at?: string | null;
   start_at: string;
   end_at: string;
   slot_reference: string;
@@ -133,6 +138,7 @@ export default function OwnerPage() {
   });
 
   const kycComplete = Boolean(kycAadhaarName && kycAddress && kycDocUrl);
+  const [showQrScanner, setShowQrScanner] = useState(false);
 
   async function loadOwnerData() {
     try {
@@ -186,6 +192,10 @@ export default function OwnerPage() {
       .catch(() => undefined);
     if (user && (user.role === 'OWNER' || user.role === 'ADMIN')) {
       loadOwnerData();
+      const timer = setInterval(() => {
+        loadOwnerData();
+      }, 6000);
+      return () => clearInterval(timer);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
@@ -413,14 +423,25 @@ export default function OwnerPage() {
     loadOwnerData();
   }
 
+  async function runCustomerVerification(rawQuery: string) {
+    if (!rawQuery.trim()) return;
+    try {
+      const rows = await apiFetch<VerifiedCustomerResult[]>('/bookings/owner/verify-customer', {
+        method: 'POST',
+        body: JSON.stringify({ query: rawQuery }),
+      });
+      setVerifyResults(rows);
+      if (rows.length === 0) {
+        setMessage('No matching reservation found for your spaces.');
+      }
+    } catch (err: unknown) {
+      setMessage(err instanceof Error ? err.message : 'Verification failed');
+    }
+  }
+
   async function handleVerifyCustomer(e: React.FormEvent) {
     e.preventDefault();
-    if (!verifyQuery.trim()) return;
-    const rows = await apiFetch<VerifiedCustomerResult[]>('/bookings/owner/verify-customer', {
-      method: 'POST',
-      body: JSON.stringify({ query: verifyQuery }),
-    });
-    setVerifyResults(rows);
+    await runCustomerVerification(verifyQuery);
   }
 
   async function handleOwnerCheckInOut(bookingId: string, action: 'CHECK_IN' | 'CHECK_OUT') {
@@ -428,8 +449,12 @@ export default function OwnerPage() {
       method: 'POST',
       body: JSON.stringify({ action }),
     });
-    setMessage(`Booking marked ${action === 'CHECK_IN' ? 'CHECKED IN' : 'COMPLETED'}`);
-    handleVerifyCustomer({ preventDefault: () => undefined } as React.FormEvent);
+    setMessage(
+      action === 'CHECK_IN'
+        ? 'Driver Checked-In! Parking billing timer started.'
+        : 'Parking session Completed & checkout time recorded.',
+    );
+    await runCustomerVerification(verifyQuery);
     loadOwnerData();
   }
 
@@ -684,7 +709,24 @@ export default function OwnerPage() {
                 >
                   <Search className="h-4 w-4" /> Verify
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShowQrScanner(true)}
+                  className="flex items-center gap-1 rounded-xl bg-[#56B400] px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  <QrCode className="h-4 w-4" /> Scan QR
+                </button>
               </form>
+              {showQrScanner && (
+                <QrScannerModal
+                  onClose={() => setShowQrScanner(false)}
+                  onScan={(decoded) => {
+                    setShowQrScanner(false);
+                    setVerifyQuery(decoded);
+                    runCustomerVerification(decoded);
+                  }}
+                />
+              )}
               {verifyResults.length > 0 && (
                 <div className="space-y-2">
                   {verifyResults.map((r) => (
@@ -699,6 +741,16 @@ export default function OwnerPage() {
                         <p className="text-slate-600">
                           Code: <strong className="font-mono">{r.verification_code}</strong> • Slot{' '}
                           {r.slot_reference} • Status: <strong>{r.status}</strong>
+                          {r.checked_in_at && (
+                            <span className="ml-2 text-emerald-700">
+                              • Started: {new Date(r.checked_in_at).toLocaleTimeString()}
+                            </span>
+                          )}
+                          {r.checked_out_at && (
+                            <span className="ml-2 text-blue-700">
+                              • Ended: {new Date(r.checked_out_at).toLocaleTimeString()}
+                            </span>
+                          )}
                         </p>
                       </div>
                       <div className="flex gap-2">

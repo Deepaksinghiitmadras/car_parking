@@ -23,6 +23,8 @@ interface CustomerBooking {
   total_inr: number;
   qr_token: string | null;
   access_instructions: string | null;
+  checked_in_at?: string | null;
+  checked_out_at?: string | null;
   lat?: number;
   lng?: number;
 }
@@ -99,7 +101,13 @@ export default function BookingsPage() {
   }
 
   useEffect(() => {
-    if (user) loadBookings();
+    if (user) {
+      loadBookings();
+      const timer = setInterval(() => {
+        loadBookings();
+      }, 6000);
+      return () => clearInterval(timer);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
@@ -415,6 +423,12 @@ export default function BookingsPage() {
                         Vehicle: <strong>{b.vehicle_registration}</strong> • Paid:{' '}
                         <strong>₹{b.total_inr}</strong>
                       </p>
+                      {b.checked_in_at && (
+                        <p className="text-xs font-semibold text-emerald-700">
+                          Parking Started: {new Date(b.checked_in_at).toLocaleTimeString()}
+                          {b.checked_out_at && ` • Completed: ${new Date(b.checked_out_at).toLocaleTimeString()}`}
+                        </p>
+                      )}
                       {b.access_instructions && b.status === 'CONFIRMED' && (
                         <p className="mt-2 rounded-lg bg-sky-50 p-2.5 text-xs text-[#0A2E5C]">
                           <strong>Access:</strong> {b.access_instructions}

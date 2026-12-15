@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import { Footer } from '@/components/Footer';
 
 export const metadata: Metadata = {
-  title: 'Parking Spot — Book Verified Private Parking',
-  description: 'A two-sided marketplace for renting and booking private parking spaces by the hour.',
+  title: 'City Parking India — Find Your Spot. Book Your Space. Earn from Your Space.',
+  description: 'Technology-enabled marketplace for booking and monetizing verified residential & commercial parking spaces across India.',
 };
 
 export default function RootLayout({
@@ -13,7 +14,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="min-h-screen antialiased">{children}</body>
+      <body className="min-h-screen flex flex-col antialiased bg-slate-50">
+        <div className="flex-1">{children}</div>
+        <Footer />
+      </body>
     </html>
   );
 }

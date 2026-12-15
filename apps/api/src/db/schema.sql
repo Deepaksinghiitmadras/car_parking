@@ -378,3 +378,6 @@ ON CONFLICT DO NOTHING;
 INSERT INTO promo_codes (code, discount_percent, max_discount_inr, is_active)
 VALUES ('FIRST50', 20, 50, TRUE)
 ON CONFLICT (code) DO NOTHING;
+
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checked_in_at TIMESTAMPTZ;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checked_out_at TIMESTAMPTZ;

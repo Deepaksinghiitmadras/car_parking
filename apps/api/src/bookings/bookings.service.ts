@@ -388,12 +388,44 @@ export class BookingsService {
     return res.rows[0];
   }
 
+  private signQrToken(bookingCode: string, verificationCode: string): string {
+    const secret =
+      process.env.QR_SIGNING_SECRET ||
+      process.env.JWT_SECRET ||
+      'cityparking-qr-secret';
+    const payload = `${bookingCode}.${verificationCode}`;
+    const sig = crypto
+      .createHmac('sha256', secret)
+      .update(payload)
+      .digest('hex')
+      .slice(0, 16)
+      .toUpperCase();
+    return `CP1.${payload}.${sig}`;
+  }
+
+  private verifySignedQrToken(raw: string): { bookingCode: string; verificationCode: string } | null {
+    const trimmed = raw.trim().toUpperCase();
+    if (!trimmed.startsWith('CP1.')) return null;
+    const parts = trimmed.split('.');
+    if (parts.length !== 4) {
+      throw new UnauthorizedException('Malformed City Parking QR pass');
+    }
+    const [, bookingCode, verificationCode, sig] = parts;
+    const expected = this.signQrToken(bookingCode, verificationCode).split('.')[3];
+    if (sig !== expected) {
+      throw new UnauthorizedException('Invalid or tampered QR signature');
+    }
+    return { bookingCode, verificationCode };
+  }
+
   async ownerVerifyCustomer(ownerId: string, queryText: string) {
-    const q = queryText.trim().toUpperCase();
+    const signed = this.verifySignedQrToken(queryText);
+    const q = signed ? signed.verificationCode : queryText.trim().toUpperCase();
     const res = await this.db.query(
       `
-      SELECT b.id, b.booking_code, b.verification_code, b.status,
+      SELECT b.id, b.booking_code, b.verification_code, b.qr_token, b.status,
              b.vehicle_registration, b.vehicle_type, b.start_at, b.end_at,
+             b.checked_in_at, b.checked_out_at,
              ps.slot_reference, ps.title AS space_title,
              u.name AS customer_name, u.mobile AS customer_mobile
       FROM bookings b
@@ -402,6 +434,7 @@ export class BookingsService {
       WHERE ps.owner_id = $1
         AND (
           UPPER(COALESCE(b.verification_code, '')) = $2
+          OR UPPER(COALESCE(b.qr_token, '')) = $2
           OR UPPER(b.booking_code) = $2
           OR UPPER(REPLACE(b.vehicle_registration, ' ', '')) = REPLACE($2, ' ', '')
           OR u.mobile ILIKE $3
@@ -417,11 +450,12 @@ export class BookingsService {
   async ownerCheckInOut(ownerId: string, bookingId: string, action: 'CHECK_IN' | 'CHECK_OUT') {
     const nextStatus = action === 'CHECK_IN' ? 'CHECKED_IN' : 'COMPLETED';
     const expectedCurrent = action === 'CHECK_IN' ? 'CONFIRMED' : 'CHECKED_IN';
+    const timeCol = action === 'CHECK_IN' ? 'checked_in_at = NOW(),' : 'checked_out_at = NOW(),';
     const res = await this.db.query(
-      `UPDATE bookings b SET status = $3, updated_at = NOW()
+      `UPDATE bookings b SET status = $3, ${timeCol} updated_at = NOW()
        FROM parking_spaces ps
        WHERE b.space_id = ps.id AND b.id = $1 AND ps.owner_id = $2 AND b.status = $4
-       RETURNING b.id, b.booking_code, b.status`,
+       RETURNING b.id, b.booking_code, b.status, b.checked_in_at, b.checked_out_at`,
       [bookingId, ownerId, nextStatus, expectedCurrent],
     );
     if (res.rows.length === 0) {
@@ -456,12 +490,17 @@ export class BookingsService {
       }
 
       const bookingId = payRes.rows[0].booking_id;
-      const qrToken = `PS-QR-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+      const existingRes = await client.query<{ booking_code: string }>(
+        `SELECT booking_code FROM bookings WHERE id = $1`,
+        [bookingId],
+      );
+      const bCode = existingRes.rows[0]?.booking_code || bookingId.slice(0, 8).toUpperCase();
       const verificationCode = crypto
         .randomBytes(4)
         .toString('hex')
         .toUpperCase()
         .slice(0, 6);
+      const qrToken = this.signQrToken(bCode, verificationCode);
 
       const bRes = await client.query<{
         id: string;
@@ -470,6 +509,8 @@ export class BookingsService {
         space_id: string;
         qr_token: string;
         verification_code: string;
+        start_at: string;
+        end_at: string;
       }>(
         `UPDATE bookings SET status = 'CONFIRMED', qr_token = $2, verification_code = $3, hold_expires_at = NULL, updated_at = NOW()
          WHERE id = $1 RETURNING *`,
@@ -484,8 +525,16 @@ export class BookingsService {
           `Entry Code: ${verificationCode}. Share this 6-digit code at arrival.`,
         ],
       );
-      const ownerRes = await client.query<{ owner_id: string; title: string }>(
-        `SELECT owner_id, title FROM parking_spaces WHERE id = $1`,
+      const ownerRes = await client.query<{
+        owner_id: string;
+        title: string;
+        slot_reference: string;
+        society_name: string;
+      }>(
+        `SELECT ps.owner_id, ps.title, ps.slot_reference, p.society_name
+         FROM parking_spaces ps
+         JOIN properties p ON p.id = ps.property_id
+         WHERE ps.id = $1`,
         [b.space_id],
       );
       if (ownerRes.rows.length > 0) {
@@ -497,6 +546,37 @@ export class BookingsService {
             `Your space "${ownerRes.rows[0].title}" has a confirmed booking.`,
           ],
         );
+      }
+      const custRes = await client.query<{ email: string | null; name: string }>(
+        `SELECT email, name FROM users WHERE id = $1`,
+        [b.customer_id],
+      );
+      if (process.env.RESEND_API_KEY && custRes.rows[0]?.email) {
+        const spaceInfo = ownerRes.rows[0];
+        fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: process.env.RESEND_FROM_EMAIL || 'City Parking India <onboarding@resend.dev>',
+            to: [custRes.rows[0].email],
+            subject: `City Parking India Entry Code: ${verificationCode} (${b.booking_code})`,
+            html: `
+              <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;">
+                <h2 style="color:#0A2E5C;margin-top:0;">Booking Confirmed — ${b.booking_code}</h2>
+                <p>Hi ${custRes.rows[0].name},</p>
+                <p>Your parking bay at <strong>${spaceInfo?.society_name || ''}</strong> (${spaceInfo?.title || ''}, Slot <strong>${spaceInfo?.slot_reference || ''}</strong>) is confirmed.</p>
+                <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:16px;border-radius:10px;text-align:center;margin:16px 0;">
+                  <div style="font-size:12px;color:#166534;font-weight:700;text-transform:uppercase;">Unique 6-Digit Entry Code</div>
+                  <div style="font-size:28px;font-weight:800;letter-spacing:6px;color:#0A2E5C;margin-top:4px;">${verificationCode}</div>
+                </div>
+                <p style="font-size:13px;color:#475569;">Show your QR pass or share this 6-digit code with the parking owner when you arrive to start your parking session.</p>
+              </div>
+            `,
+          }),
+        }).catch((err) => this.logger.warn(`Failed to send Entry Code email: ${err}`));
       }
       this.logger.log(`Booking ${b.booking_code} CONFIRMED via Razorpay ${paymentId}`);
       return b;

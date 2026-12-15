@@ -415,16 +415,57 @@ export default function HomePage() {
                 </p>
               </div>
               <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-xs">
-                <h3 className="font-bold text-[#0A2E5C]">2. Pay &amp; Get 6-Digit Entry Code</h3>
+                <h3 className="font-bold text-[#0A2E5C]">2. Pay &amp; Get Signed QR + Entry Code</h3>
                 <p className="mt-1 text-xs text-slate-600">
-                  Instant UPI/Card checkout via Razorpay with zero double-booking and instant alphanumeric entry pass.
+                  Instant UPI/Card checkout via Razorpay with anti-fraud signed QR pass &amp; 6-digit code sent to your email.
                 </p>
               </div>
               <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-xs">
                 <h3 className="font-bold text-[#0A2E5C]">3. Earn From Unused Spaces</h3>
                 <p className="mt-1 text-xs text-slate-600">
-                  Set weekday hours, accept monthly subscriptions, and receive payouts within 3 days.
+                  Set weekday hours, accept monthly passes, and receive payouts within 3 days.
                 </p>
+              </div>
+            </div>
+
+            {/* Dual-Sided Marketplace Overview (Inspired by City Parking India profile) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="rounded-2xl border border-sky-100 bg-white p-6 shadow-xs">
+                <span className="inline-block rounded-full bg-sky-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#0052A5]">
+                  For Drivers
+                </span>
+                <h3 className="mt-2 text-lg font-bold text-[#0A2E5C]">
+                  Plan Ahead or Park On-The-Spot
+                </h3>
+                <ul className="mt-3 space-y-1.5 text-xs text-slate-600">
+                  <li>• Instant location-based discovery near offices, metros, and markets</li>
+                  <li>• Advance reservations or last-minute hourly &amp; daily bookings</li>
+                  <li>• Transparent hourly pricing with optional EV charging &amp; car wash</li>
+                  <li>• Live drive-time estimate and tamper-proof QR check-in</li>
+                </ul>
+              </div>
+              <div className="rounded-2xl border border-lime-200 bg-white p-6 shadow-xs">
+                <span className="inline-block rounded-full bg-lime-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#3a7a00]">
+                  For Space Owners
+                </span>
+                <h3 className="mt-2 text-lg font-bold text-[#0A2E5C]">
+                  Turn Idle Parking Bays Into Steady Income
+                </h3>
+                <ul className="mt-3 space-y-1.5 text-xs text-slate-600">
+                  <li>• Monetize unused residential, society, or commercial bays</li>
+                  <li>• Full control over weekday schedules, block-outs &amp; monthly passes</li>
+                  <li>• Built-in driver verification via 6-digit code or camera QR scan</li>
+                  <li>• Keep 90% of earnings with same-day settlement processing</li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+              <div>
+                <strong className="text-[#0A2E5C]">City Parking India</strong> — Find Your Spot. Book Your Space. Earn from Your Space.
+              </div>
+              <div className="text-slate-500">
+                Headquarters: New Delhi, India • <span className="font-semibold text-[#0052A5]">cityparking.in</span>
               </div>
             </div>
           </section>
