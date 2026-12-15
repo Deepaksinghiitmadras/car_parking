@@ -8,6 +8,13 @@ async function bootstrap() {
     .split(',')
     .map((o) => o.trim().replace(/\/+$/, ''))
     .filter(Boolean);
+  const allowedOrigins = new Set([
+    ...corsOrigins,
+    'https://cityparking.vercel.app',
+    'https://cityparking.in',
+    'https://www.cityparking.in',
+    'http://localhost:3000',
+  ]);
   app.enableCors({
     origin: (
       origin: string | undefined,
@@ -15,13 +22,7 @@ async function bootstrap() {
     ) => {
       if (!origin) return callback(null, true);
       const clean = origin.replace(/\/+$/, '');
-      if (
-        corsOrigins.includes(clean) ||
-        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(clean) ||
-        clean === 'https://cityparking.in' ||
-        clean === 'https://www.cityparking.in' ||
-        clean === 'http://localhost:3000'
-      ) {
+      if (allowedOrigins.has(clean)) {
         return callback(null, true);
       }
       return callback(new Error(`Origin ${origin} not allowed by CORS`), false);

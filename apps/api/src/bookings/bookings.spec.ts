@@ -66,4 +66,34 @@ describe('BookingsService & Concurrency Controls', () => {
       await mockRedis.onModuleDestroy();
     }
   });
+
+  it('rejects tampered HMAC QR passes and accepts valid signed QR passes', async () => {
+    process.env.QR_SIGNING_SECRET = 'test_qr_secret';
+    const mockDb = {
+      query: async () => ({ rows: [{ id: 'b1', booking_code: 'BK100', verification_code: 'AB12CD' }] }),
+    };
+    const mockRedis = new RedisService();
+    const service = new BookingsService(mockDb as never, mockRedis);
+    try {
+      await assert.rejects(
+        () => service.ownerVerifyCustomer('owner-1', 'CP1.BK100.AB12CD.0000000000000000'),
+        /Invalid or tampered QR signature/,
+      );
+
+      const expectedSig = crypto
+        .createHmac('sha256', 'test_qr_secret')
+        .update('BK100.AB12CD')
+        .digest('hex')
+        .slice(0, 16)
+        .toUpperCase();
+      const rows = await service.ownerVerifyCustomer(
+        'owner-1',
+        `CP1.BK100.AB12CD.${expectedSig}`,
+      );
+      assert.equal(rows.length, 1);
+    } finally {
+      delete process.env.QR_SIGNING_SECRET;
+      await mockRedis.onModuleDestroy();
+    }
+  });
 });

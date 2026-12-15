@@ -5,6 +5,7 @@ import { Footer } from '@/components/Footer';
 export const metadata: Metadata = {
   title: 'City Parking India — Find Your Spot. Book Your Space. Earn from Your Space.',
   description: 'Technology-enabled marketplace for booking and monetizing verified residential & commercial parking spaces across India.',
+  manifest: '/manifest.json',
 };
 
 export default function RootLayout({
