@@ -68,6 +68,7 @@ interface SpaceFullDetails extends SpaceResult {
   weekday_schedule?: Record<string, string> | null;
   photos?: { id: string; storage_url: string; photo_type: string; is_primary: boolean }[];
   reviews?: { id: string; rating: number; comment: string; created_at: string; customer_name: string }[];
+  canReview?: boolean;
 }
 
 const BANNER_HIGHLIGHTS = [
@@ -198,12 +199,20 @@ export default function HomePage() {
 
     const current = getStoredUser();
     setAuthUser(current);
+    if (current?.role === 'OWNER') {
+      window.location.replace('/owner');
+      return;
+    }
     if (current) {
       handleNearMe(true);
     }
     const handler = (ev: Event) => {
       const custom = ev as CustomEvent<ReturnType<typeof getStoredUser>>;
       setAuthUser(custom.detail);
+      if (custom.detail?.role === 'OWNER') {
+        window.location.replace('/owner');
+        return;
+      }
       if (custom.detail) {
         handleNearMe(true);
       } else {
@@ -605,7 +614,10 @@ export default function HomePage() {
                     >
                       <option value="ALL">All Vehicles</option>
                       <option value="TWO_WHEELER">2-Wheeler (Bike / Scooter)</option>
-                      <option value="FOUR_WHEELER">4-Wheeler (Any Car / SUV)</option>
+                      <option value="FOUR_WHEELER_SMALL">4-Wheeler Small (Hatchback)</option>
+                      <option value="FOUR_WHEELER_MEDIUM">4-Wheeler Medium (Sedan)</option>
+                      <option value="FOUR_WHEELER_BIG">4-Wheeler Big (SUV / MPV)</option>
+                      <option value="COMMERCIAL_AUTO_TRUCK">Auto / Tempo / Truck</option>
                       <option value="OTHER">Other (Custom)</option>
                     </select>
                   </div>
@@ -1130,29 +1142,35 @@ export default function HomePage() {
                       <p className="text-xs text-slate-400">No reviews yet. Be the first to rate this spot!</p>
                     )}
                   </div>
-                  <form onSubmit={handleSubmitReview} className="flex flex-wrap gap-2">
-                    <select
-                      value={reviewRating}
-                      onChange={(e) => setReviewRating(Number(e.target.value))}
-                      className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-semibold"
-                    >
-                      {[5, 4, 3, 2, 1].map((n) => (
-                        <option key={n} value={n}>{n} ★</option>
-                      ))}
-                    </select>
-                    <input
-                      value={reviewComment}
-                      onChange={(e) => setReviewComment(e.target.value)}
-                      placeholder="Write a review comment..."
-                      className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                    />
-                    <button
-                      type="submit"
-                      className="rounded-lg bg-[#56B400] px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                    >
-                      Post
-                    </button>
-                  </form>
+                  {spaceDetails?.canReview ? (
+                    <form onSubmit={handleSubmitReview} className="flex flex-wrap gap-2">
+                      <select
+                        value={reviewRating}
+                        onChange={(e) => setReviewRating(Number(e.target.value))}
+                        className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-semibold"
+                      >
+                        {[5, 4, 3, 2, 1].map((n) => (
+                          <option key={n} value={n}>{n} ★</option>
+                        ))}
+                      </select>
+                      <input
+                        value={reviewComment}
+                        onChange={(e) => setReviewComment(e.target.value)}
+                        placeholder="Write a review comment..."
+                        className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-lg bg-[#56B400] px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                      >
+                        Post
+                      </button>
+                    </form>
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      Rating &amp; review is enabled after you complete a parking booking at this spot.
+                    </p>
+                  )}
                   {reviewMsg && <p className="text-[11px] text-emerald-700">{reviewMsg}</p>}
                 </div>
               </div>

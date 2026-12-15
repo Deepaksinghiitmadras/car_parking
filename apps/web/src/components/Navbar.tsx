@@ -2,10 +2,12 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ShieldCheck, Building2, UserCircle, LogIn, LogOut, Bell, CheckCircle2 } from 'lucide-react';
 import { apiFetch, AuthUser, clearAuth, getStoredUser, saveAuth } from '@/lib/api';
 
 export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null) => void }) {
+  const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -37,6 +39,9 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
     setUser(u);
     onAuthChange?.(u);
     window.dispatchEvent(new CustomEvent('ps-auth-changed', { detail: u }));
+    if (u?.role === 'OWNER' && typeof window !== 'undefined' && window.location.pathname === '/') {
+      router.push('/owner');
+    }
   }
 
   useEffect(() => {

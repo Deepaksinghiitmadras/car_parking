@@ -3,10 +3,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { DatabaseService } from '../db/database.service';
+import { RedisService } from '../redis/redis.service';
 import { ParkingType, VehicleType } from '@parkingspot/shared';
 
 export interface SearchSpacesQuery {
@@ -60,11 +62,15 @@ export interface CreateSpaceDto {
   availableFrom?: string;
   availableUntil?: string;
   submitForReview?: boolean;
+  listingOtp?: string;
 }
 
 @Injectable()
 export class SpacesService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly redis: RedisService,
+  ) {}
 
   async searchSpaces(query: SearchSpacesQuery): Promise<Record<string, unknown>[]> {
     const params: unknown[] = [];
@@ -105,9 +111,25 @@ export class SpacesService {
         conditions.push(
           `ps.supported_vehicles && ARRAY['TWO_WHEELER','BIKE','ACTIVA','ELECTRIC_ACTIVA','ALL']::text[]`,
         );
+      } else if (query.vehicleType === 'FOUR_WHEELER_SMALL') {
+        conditions.push(
+          `ps.supported_vehicles && ARRAY['FOUR_WHEELER_SMALL','FOUR_WHEELER','HATCHBACK','ALL']::text[]`,
+        );
+      } else if (query.vehicleType === 'FOUR_WHEELER_MEDIUM') {
+        conditions.push(
+          `ps.supported_vehicles && ARRAY['FOUR_WHEELER_MEDIUM','FOUR_WHEELER','SEDAN','ALL']::text[]`,
+        );
+      } else if (query.vehicleType === 'FOUR_WHEELER_BIG') {
+        conditions.push(
+          `ps.supported_vehicles && ARRAY['FOUR_WHEELER_BIG','FOUR_WHEELER','SUV','ALL']::text[]`,
+        );
+      } else if (query.vehicleType === 'COMMERCIAL_AUTO_TRUCK') {
+        conditions.push(
+          `ps.supported_vehicles && ARRAY['COMMERCIAL_AUTO_TRUCK','ALL']::text[]`,
+        );
       } else if (query.vehicleType === 'FOUR_WHEELER') {
         conditions.push(
-          `ps.supported_vehicles && ARRAY['FOUR_WHEELER','HATCHBACK','SEDAN','SUV','ALL']::text[]`,
+          `ps.supported_vehicles && ARRAY['FOUR_WHEELER','FOUR_WHEELER_SMALL','FOUR_WHEELER_MEDIUM','FOUR_WHEELER_BIG','HATCHBACK','SEDAN','SUV','ALL']::text[]`,
         );
       } else {
         params.push(query.vehicleType);
@@ -254,7 +276,7 @@ export class SpacesService {
     }
   }
 
-  async getSpaceById(id: string) {
+  async getSpaceById(id: string, userId?: string) {
     const res = await this.db.query(
       `
       SELECT
@@ -300,18 +322,37 @@ export class SpacesService {
       [id],
     );
 
+    let canReview = false;
+    if (userId) {
+      const done = await this.db.query(
+        `SELECT 1 FROM bookings WHERE space_id = $1 AND customer_id = $2 AND status = 'COMPLETED' LIMIT 1`,
+        [id, userId],
+      );
+      canReview = done.rows.length > 0;
+    }
+
     return {
       ...res.rows[0],
       availabilityWindows: windows.rows,
       availabilityBlocks: blocks.rows,
       photos: photos.rows,
       reviews: reviews.rows,
+      canReview,
     };
   }
 
   async addSpaceReview(userId: string, spaceId: string, rating: number, comment: string) {
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
       throw new BadRequestException('Rating must be between 1 and 5');
+    }
+    const completed = await this.db.query(
+      `SELECT id FROM bookings WHERE space_id = $1 AND customer_id = $2 AND status = 'COMPLETED' LIMIT 1`,
+      [spaceId, userId],
+    );
+    if (completed.rows.length === 0) {
+      throw new ForbiddenException(
+        'You can rate this parking space only after completing a booking here.',
+      );
     }
     const existing = await this.db.query(
       `SELECT id FROM reviews WHERE space_id = $1 AND customer_id = $2`,
@@ -333,6 +374,25 @@ export class SpacesService {
   }
 
   async createSpace(ownerId: string, dto: CreateSpaceDto) {
+    if (!dto.listingOtp?.trim()) {
+      throw new BadRequestException('Please verify the Listing OTP before submitting.');
+    }
+    const ownerRow = await this.db.query<{ email: string | null; mobile: string }>(
+      `SELECT email, mobile FROM users WHERE id = $1`,
+      [ownerId],
+    );
+    const ownerEmail = ownerRow.rows[0]?.email?.toLowerCase() || '';
+    const ownerMobile = ownerRow.rows[0]?.mobile || '';
+    const storedOtp =
+      (ownerEmail && (await this.redis.getValue(`otp:${ownerEmail}`))) ||
+      (await this.redis.getValue(`otp:${ownerMobile}`));
+    const isMockBypass = (process.env.OTP_PROVIDER || 'mock') === 'mock' && dto.listingOtp.trim() === '123456';
+    if (!isMockBypass && (!storedOtp || storedOtp !== dto.listingOtp.trim())) {
+      throw new UnauthorizedException('Invalid or expired Listing OTP.');
+    }
+    if (ownerEmail) await this.redis.releaseLock(`otp:${ownerEmail}`);
+    if (ownerMobile) await this.redis.releaseLock(`otp:${ownerMobile}`);
+
     const kycCheck = await this.db.query<{
       aadhaar_name: string | null;
       address: string | null;

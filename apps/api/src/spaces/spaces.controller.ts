@@ -59,8 +59,8 @@ export class SpacesController {
 
   @UseGuards(JwtAuthGuard)
   @Get(':id')
-  getById(@Param('id') id: string) {
-    return this.spacesService.getSpaceById(id);
+  getById(@Req() req: { user: { sub: string } }, @Param('id') id: string) {
+    return this.spacesService.getSpaceById(id, req.user.sub);
   }
 
   @UseGuards(JwtAuthGuard)

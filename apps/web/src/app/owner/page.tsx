@@ -91,13 +91,18 @@ export default function OwnerPage() {
   const [kycAadhaarName, setKycAadhaarName] = useState('');
   const [kycAddress, setKycAddress] = useState('');
   const [kycDocType, setKycDocType] = useState('AADHAAR');
+  const [kycOtherDocName, setKycOtherDocName] = useState('');
   const [kycDocUrl, setKycDocUrl] = useState('');
   const [kycAccountHolder, setKycAccountHolder] = useState('');
   const [kycAccountNo, setKycAccountNo] = useState('');
   const [kycIfsc, setKycIfsc] = useState('');
   const [kycUpi, setKycUpi] = useState('');
   const [kycStatus, setKycStatus] = useState('PENDING');
+  const [kycError, setKycError] = useState('');
   const [message, setMessage] = useState('');
+  const [formError, setFormError] = useState('');
+  const [listingOtp, setListingOtp] = useState('');
+  const [listingOtpSent, setListingOtpSent] = useState(false);
 
   const [form, setForm] = useState({
     societyName: '',
@@ -133,11 +138,20 @@ export default function OwnerPage() {
       photoType: 'BAY' | 'ENTRY' | 'EXIT' | 'SURROUNDINGS';
       isPrimary?: boolean;
     }[],
-    supportedVehicles: ['BIKE', 'ACTIVA', 'ELECTRIC_ACTIVA', 'HATCHBACK', 'SEDAN', 'SUV'] as string[],
+    supportedVehicles: [
+      'ALL',
+      'TWO_WHEELER',
+      'FOUR_WHEELER_SMALL',
+      'FOUR_WHEELER_MEDIUM',
+      'FOUR_WHEELER_BIG',
+    ] as string[],
     facilities: ['CCTV', 'SECURITY_DESK'] as string[],
   });
 
-  const kycComplete = Boolean(kycAadhaarName && kycAddress && kycDocUrl);
+  const hasPayoutMethod = Boolean(
+    kycUpi.trim() || (kycAccountHolder.trim() && kycAccountNo.trim() && kycIfsc.trim()),
+  );
+  const kycComplete = Boolean(kycAadhaarName.trim() && kycAddress.trim() && kycDocUrl && hasPayoutMethod);
   const [showQrScanner, setShowQrScanner] = useState(false);
 
   async function loadOwnerData(includeProfile = false) {
@@ -343,30 +357,97 @@ export default function OwnerPage() {
 
   async function handleSaveKyc(e: React.FormEvent) {
     e.preventDefault();
+    setKycError('');
+    if (!kycAadhaarName.trim() || !kycAddress.trim()) {
+      setKycError('Please enter your Full Name (as per ID) and Full Residential Address.');
+      return;
+    }
+    if (!kycDocUrl) {
+      setKycError('Please upload at least one ownership/ID document to verify your parking space.');
+      return;
+    }
+    if (kycDocType === 'OTHER' && !kycOtherDocName.trim()) {
+      setKycError('Please enter the document name for "Other Document".');
+      return;
+    }
+    if (!hasPayoutMethod) {
+      setKycError('Please enter either your UPI ID or complete Bank Account (Holder, Account No & IFSC).');
+      return;
+    }
+    const finalDocType =
+      kycDocType === 'OTHER' ? `OTHER: ${kycOtherDocName.trim()}` : kycDocType;
     const payoutRef = `${kycAccountHolder.trim()}|${kycAccountNo.trim()}|${kycIfsc.trim().toUpperCase()}|${kycUpi.trim()}`;
-    await apiFetch('/auth/owner-profile', {
-      method: 'PUT',
-      body: JSON.stringify({
-        aadhaarName: kycAadhaarName,
-        address: kycAddress,
-        docType: kycDocType,
-        docUrl: kycDocUrl,
-        payoutProfileReference: payoutRef,
-      }),
-    });
-    setKycStatus('SUBMITTED');
-    setShowKyc(false);
-    setMessage('Owner KYC & Bank/UPI payout details saved!');
+    try {
+      await apiFetch('/auth/owner-profile', {
+        method: 'PUT',
+        body: JSON.stringify({
+          aadhaarName: kycAadhaarName.trim(),
+          address: kycAddress.trim(),
+          docType: finalDocType,
+          docUrl: kycDocUrl,
+          payoutProfileReference: payoutRef,
+        }),
+      });
+      setKycStatus('SUBMITTED');
+      setShowKyc(false);
+      setMessage('Owner KYC & Bank/UPI details submitted! Pending Admin approval.');
+    } catch (err: unknown) {
+      setKycError(err instanceof Error ? err.message : 'Failed to save KYC details');
+    }
+  }
+
+  async function handleSendListingOtp() {
+    setFormError('');
+    const target = user?.email || user?.mobile;
+    if (!target) {
+      setFormError('Your account must have an email or mobile to send listing OTP.');
+      return;
+    }
+    try {
+      await apiFetch('/auth/request-otp', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: target, email: user?.email || undefined }),
+      });
+      setListingOtpSent(true);
+      setMessage(`Listing verification OTP sent to ${target}`);
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : 'Failed to send Listing OTP');
+    }
   }
 
   async function handleCreateSpace(e: React.FormEvent) {
     e.preventDefault();
     setMessage('');
+    setFormError('');
+    const missing: string[] = [];
+    if (!form.title.trim()) missing.push('Listing Title');
+    if (!form.societyName.trim()) missing.push('Society / Apartment Name');
+    if (!form.slotReference.trim()) missing.push('Parking Number');
+    if (!form.flatNumber.trim()) missing.push('Flat Number');
+    if (!/^[6-9]\d{9}$/.test(form.ownerContact.replace(/\D/g, '').slice(-10))) {
+      missing.push('Valid 10-digit Owner Contact');
+    }
+    if (!form.guardName.trim()) missing.push('Security Guard Name');
+    if (!/^[6-9]\d{9}$/.test(form.guardContact.replace(/\D/g, '').slice(-10))) {
+      missing.push('Valid 10-digit Guard Phone');
+    }
+    if (!form.address.trim()) missing.push('Full Address');
+    if (!form.locality.trim()) missing.push('Locality / Sector');
+    if (!form.city.trim()) missing.push('City');
+    if (!form.pinCode.trim()) missing.push('PIN Code');
+    if (!listingOtp.trim()) missing.push('Listing Verification OTP');
+
+    if (missing.length > 0) {
+      setFormError(`Please complete: ${missing.join(', ')}`);
+      return;
+    }
+
     try {
       await apiFetch('/spaces', {
         method: 'POST',
         body: JSON.stringify({
           ...form,
+          listingOtp: listingOtp.trim(),
           weekdaySchedule: {
             days: form.weekdayDays,
             open: form.weekdayOpen,
@@ -378,10 +459,12 @@ export default function OwnerPage() {
         }),
       });
       setShowAddForm(false);
+      setListingOtp('');
+      setListingOtpSent(false);
       setMessage('Space submitted for Admin verification & rate confirmation!');
-      loadOwnerData();
+      loadOwnerData(false);
     } catch (err: unknown) {
-      setMessage(err instanceof Error ? err.message : 'Failed to create space');
+      setFormError(err instanceof Error ? err.message : 'Failed to create space');
     }
   }
 
@@ -565,10 +648,10 @@ export default function OwnerPage() {
               </div>
             )}
 
-            {!kycComplete && (
+            {!kycComplete ? (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
                 <span>
-                  <strong>Action Required:</strong> Complete your Owner KYC (Name as per Aadhaar, Full Address, ID/Property Document, &amp; Bank/UPI) before listing a parking space.
+                  <strong>Action Required:</strong> Complete your Owner KYC (Name, Address, ID/Property Document Upload, &amp; Bank/UPI) before listing a parking space.
                 </span>
                 <button
                   onClick={() => setShowKyc(true)}
@@ -577,7 +660,13 @@ export default function OwnerPage() {
                   Complete Owner KYC Now
                 </button>
               </div>
-            )}
+            ) : kycStatus === 'SUBMITTED' ? (
+              <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#0A2E5C]">
+                <span>
+                  <strong>KYC &amp; Bank Details Submitted:</strong> Your verification documents are under Admin review for approval. You can now submit parking spaces.
+                </span>
+              </div>
+            ) : null}
 
             {payoutSummary && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -634,10 +723,24 @@ export default function OwnerPage() {
                     className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   >
                     <option value="AADHAAR">Aadhaar Card</option>
+                    <option value="PAN_CARD">PAN Card</option>
+                    <option value="PASSPORT">Passport</option>
+                    <option value="DRIVING_LICENSE">Driving License</option>
                     <option value="RENT_AGREEMENT">Rent Agreement</option>
+                    <option value="PROPERTY_TAX_RECEIPT">Property Tax / Registry</option>
                     <option value="ELECTRICITY_BILL">Electricity Bill</option>
                     <option value="WATER_BILL">Water Bill</option>
+                    <option value="RWA_NOC">RWA / Society NOC</option>
+                    <option value="OTHER">Other Document</option>
                   </select>
+                  {kycDocType === 'OTHER' && (
+                    <input
+                      placeholder="Specify document name *"
+                      value={kycOtherDocName}
+                      onChange={(e) => setKycOtherDocName(e.target.value)}
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  )}
                   <div className="flex items-center gap-2">
                     <input
                       type="file"
@@ -648,7 +751,6 @@ export default function OwnerPage() {
                     {kycDocUrl && <CheckCircle2 className="h-5 w-5 text-[#56B400] shrink-0" />}
                   </div>
                   <input
-                    required
                     placeholder="Bank Account Holder Name"
                     value={kycAccountHolder}
                     onChange={(e) => setKycAccountHolder(e.target.value)}
@@ -673,6 +775,7 @@ export default function OwnerPage() {
                     className="rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase"
                   />
                 </div>
+                {kycError && <p className="text-xs font-semibold text-red-600">{kycError}</p>}
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
@@ -779,6 +882,7 @@ export default function OwnerPage() {
 
             {showAddForm && (
               <form
+                noValidate
                 onSubmit={handleCreateSpace}
                 className="rounded-2xl border border-sky-200 bg-white p-6 shadow-xs grid grid-cols-1 sm:grid-cols-2 gap-4"
               >
@@ -905,25 +1009,31 @@ export default function OwnerPage() {
                   <option value="OPEN">Open</option>
                 </select>
                 <div className="grid grid-cols-2 gap-2">
-                  <input
-                    placeholder="Dimensions (15ft x 8ft)"
-                    value={form.dimensions}
-                    onChange={(e) => setForm({ ...form, dimensions: e.target.value })}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  />
-                  <input
-                    type="number"
-                    placeholder="Est. Hourly Rate ₹ (optional)"
-                    value={form.estimatedRateInr}
-                    onChange={(e) => setForm({ ...form, estimatedRateInr: Number(e.target.value) })}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  />
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">Dimensions</label>
+                    <input
+                      placeholder="Dimensions (15ft x 8ft)"
+                      value={form.dimensions}
+                      onChange={(e) => setForm({ ...form, dimensions: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">Est. Hourly Rate (₹/hr)</label>
+                    <input
+                      type="number"
+                      placeholder="Est. Hourly Rate ₹"
+                      value={form.estimatedRateInr}
+                      onChange={(e) => setForm({ ...form, estimatedRateInr: Number(e.target.value) })}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
                 </div>
 
-                {/* Weekday Schedule (Google My Business style) */}
+                {/* Weekly Availability Schedule */}
                 <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
                   <label className="block text-xs font-bold text-slate-700">
-                    Weekly Availability Schedule (Like Google My Business)
+                    Weekly Availability Schedule
                   </label>
                   <div className="flex flex-wrap gap-2">
                     {WEEKDAYS.map((day) => {
@@ -994,22 +1104,31 @@ export default function OwnerPage() {
                 {/* Vehicles & Facilities + Facility Costs + Monthly Subscription */}
                 <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3 text-xs">
                   <div className="flex flex-wrap gap-3">
-                    <span className="font-bold text-slate-700">Vehicles:</span>
-                    {['BIKE', 'ACTIVA', 'ELECTRIC_ACTIVA', 'HATCHBACK', 'SEDAN', 'SUV'].map((v) => (
-                      <label key={v} className="flex items-center gap-1 cursor-pointer">
+                    <span className="font-bold text-slate-700">Vehicles Supported:</span>
+                    {(
+                      [
+                        { id: 'ALL', label: 'All Vehicles' },
+                        { id: 'TWO_WHEELER', label: '2-Wheeler (Bike / Scooter)' },
+                        { id: 'FOUR_WHEELER_SMALL', label: '4-Wheeler Small (Hatchback)' },
+                        { id: 'FOUR_WHEELER_MEDIUM', label: '4-Wheeler Medium (Sedan)' },
+                        { id: 'FOUR_WHEELER_BIG', label: '4-Wheeler Big (SUV / MPV)' },
+                        { id: 'COMMERCIAL_AUTO_TRUCK', label: 'Auto / Tempo / Truck' },
+                      ] as const
+                    ).map((v) => (
+                      <label key={v.id} className="flex items-center gap-1 cursor-pointer">
                         <input
                           type="checkbox"
-                          checked={form.supportedVehicles.includes(v)}
+                          checked={form.supportedVehicles.includes(v.id)}
                           onChange={(e) =>
                             setForm({
                               ...form,
                               supportedVehicles: e.target.checked
-                                ? [...form.supportedVehicles, v]
-                                : form.supportedVehicles.filter((x) => x !== v),
+                                ? [...form.supportedVehicles, v.id]
+                                : form.supportedVehicles.filter((x) => x !== v.id),
                             })
                           }
                         />
-                        {v.replace('_', ' ')}
+                        {v.label}
                       </label>
                     ))}
                   </div>
@@ -1037,26 +1156,36 @@ export default function OwnerPage() {
                     form.facilities.includes('CAR_CLEANING')) && (
                     <div className="grid grid-cols-2 gap-2">
                       {form.facilities.includes('EV_CHARGING') && (
-                        <input
-                          type="number"
-                          placeholder="EV Charging Cost ₹/session"
-                          value={form.evChargingCostInr}
-                          onChange={(e) =>
-                            setForm({ ...form, evChargingCostInr: Number(e.target.value) })
-                          }
-                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                        />
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
+                            EV Charging Fee (₹ per session)
+                          </label>
+                          <input
+                            type="number"
+                            placeholder="e.g. 40"
+                            value={form.evChargingCostInr}
+                            onChange={(e) =>
+                              setForm({ ...form, evChargingCostInr: Number(e.target.value) })
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        </div>
                       )}
                       {form.facilities.includes('CAR_CLEANING') && (
-                        <input
-                          type="number"
-                          placeholder="Car Cleaning Cost ₹/wash"
-                          value={form.carCleaningCostInr}
-                          onChange={(e) =>
-                            setForm({ ...form, carCleaningCostInr: Number(e.target.value) })
-                          }
-                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                        />
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
+                            Car Washing / Cleaning Fee (₹ per wash)
+                          </label>
+                          <input
+                            type="number"
+                            placeholder="e.g. 150"
+                            value={form.carCleaningCostInr}
+                            onChange={(e) =>
+                              setForm({ ...form, carCleaningCostInr: Number(e.target.value) })
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        </div>
                       )}
                     </div>
                   )}
@@ -1070,13 +1199,16 @@ export default function OwnerPage() {
                       Offer Monthly Subscription Pass
                     </label>
                     {form.supportsMonthly && (
-                      <input
-                        type="number"
-                        placeholder="Monthly Rate ₹"
-                        value={form.monthlyRateInr}
-                        onChange={(e) => setForm({ ...form, monthlyRateInr: Number(e.target.value) })}
-                        className="w-36 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
-                      />
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-slate-600">Monthly Rate (₹/mo):</span>
+                        <input
+                          type="number"
+                          placeholder="e.g. 2500"
+                          value={form.monthlyRateInr}
+                          onChange={(e) => setForm({ ...form, monthlyRateInr: Number(e.target.value) })}
+                          className="w-28 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        />
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1131,6 +1263,31 @@ export default function OwnerPage() {
                   onChange={(e) => setForm({ ...form, accessInstructions: e.target.value })}
                   className="sm:col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
+
+                {/* Listing OTP Verification */}
+                <div className="sm:col-span-2 rounded-xl border border-sky-200 bg-sky-50/70 p-3 flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-[#0A2E5C]">Listing Verification OTP *:</span>
+                  <button
+                    type="button"
+                    onClick={handleSendListingOtp}
+                    className="rounded-lg bg-[#0052A5] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0A2E5C]"
+                  >
+                    {listingOtpSent ? 'Resend Listing OTP' : 'Send Listing OTP'}
+                  </button>
+                  <input
+                    value={listingOtp}
+                    onChange={(e) => setListingOtp(e.target.value)}
+                    placeholder="Enter 6-digit OTP"
+                    className="w-40 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                  />
+                </div>
+
+                {formError && (
+                  <div className="sm:col-span-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700">
+                    {formError}
+                  </div>
+                )}
+
                 <div className="sm:col-span-2 flex justify-end gap-2">
                   <button
                     type="button"

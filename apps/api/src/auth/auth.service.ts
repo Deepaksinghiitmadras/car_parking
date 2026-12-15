@@ -327,6 +327,17 @@ export class AuthService {
       payoutProfileReference?: string;
     },
   ) {
+    if (!body.aadhaarName?.trim() || !body.address?.trim() || !body.docUrl?.trim()) {
+      throw new BadRequestException(
+        'Full name as per ID, residential address, and ownership/ID document upload are mandatory.',
+      );
+    }
+    const payoutClean = (body.payoutProfileReference || '').replace(/\|/g, '').trim();
+    if (!payoutClean) {
+      throw new BadRequestException(
+        'Please provide either your UPI ID or Bank Account & IFSC details for payouts.',
+      );
+    }
     const res = await this.db.query(
       `INSERT INTO owner_profiles (user_id, aadhaar_name, address, doc_type, doc_url, identity_status, payout_profile_reference)
        VALUES ($1, $2, $3, $4, $5, 'SUBMITTED', $6)

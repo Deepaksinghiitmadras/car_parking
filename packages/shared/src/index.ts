@@ -16,6 +16,10 @@ export type ParkingType = 'COVERED' | 'OPEN' | 'STILT' | 'BASEMENT';
 export type VehicleType =
   | 'TWO_WHEELER'
   | 'FOUR_WHEELER'
+  | 'FOUR_WHEELER_SMALL'
+  | 'FOUR_WHEELER_MEDIUM'
+  | 'FOUR_WHEELER_BIG'
+  | 'COMMERCIAL_AUTO_TRUCK'
   | 'ALL'
   | 'OTHER'
   | 'BIKE'
