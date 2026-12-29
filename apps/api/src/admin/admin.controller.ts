@@ -86,6 +86,20 @@ export class AdminController {
     );
   }
 
+  @Get('payout-requests')
+  listPayoutRequests() {
+    return this.adminService.listPayoutRequests();
+  }
+
+  @Patch('payout-requests/:id')
+  processPayoutRequest(
+    @Req() req: { user: { sub: string } },
+    @Param('id') id: string,
+    @Body() body: { status: 'PAID' | 'REJECTED'; note?: string },
+  ) {
+    return this.adminService.processPayoutRequest(req.user.sub, id, body.status, body.note);
+  }
+
   @Put('offer-banner')
   updateOfferBanner(@Body() body: { banner: string }) {
     return this.adminService.updateOfferBanner(body.banner);

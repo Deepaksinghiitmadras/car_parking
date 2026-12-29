@@ -125,6 +125,16 @@ export class BookingsController {
     return this.bookingsService.getOwnerPayoutSummary(req.user.sub);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN')
+  @Post('owner/payout-request')
+  requestOwnerPayout(
+    @Req() req: { user: { sub: string } },
+    @Body() body: { amountInr: number },
+  ) {
+    return this.bookingsService.requestOwnerPayout(req.user.sub, Number(body.amountInr));
+  }
+
   @UseGuards(JwtAuthGuard)
   @Post(':id/review')
   addReview(

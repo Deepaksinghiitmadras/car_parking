@@ -736,6 +736,10 @@ export class BookingsService {
       `SELECT * FROM payouts WHERE owner_id = $1 ORDER BY created_at DESC LIMIT 50`,
       [ownerId],
     );
+    const reqRes = await this.db.query(
+      `SELECT * FROM payout_requests WHERE owner_id = $1 ORDER BY created_at DESC LIMIT 50`,
+      [ownerId],
+    );
 
     const totalNet = Number(totalsRes.rows[0].net_payable_inr);
     const totalPaid = Number(paidRes.rows[0].paid_inr);
@@ -747,7 +751,28 @@ export class BookingsService {
       paidInr: totalPaid,
       pendingInr: Math.max(0, totalNet - totalPaid),
       payouts: historyRes.rows,
+      payoutRequests: reqRes.rows,
     };
+  }
+
+  async requestOwnerPayout(ownerId: string, amountInr: number) {
+    if (!Number.isFinite(amountInr) || amountInr <= 0) {
+      throw new BadRequestException('Payout amount must be greater than ₹0');
+    }
+    const summary = await this.getOwnerPayoutSummary(ownerId);
+    if (amountInr > summary.pendingInr) {
+      throw new BadRequestException(`Requested amount exceeds pending balance (₹${summary.pendingInr})`);
+    }
+    const res = await this.db.query(
+      `INSERT INTO payout_requests (owner_id, amount_inr, status) VALUES ($1, $2, 'PENDING') RETURNING *`,
+      [ownerId, Math.round(amountInr)],
+    );
+    await this.db.query(
+      `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata)
+       VALUES ($1, 'OWNER_PAYOUT_REQUESTED', 'PAYOUT_REQUEST', $2, $3)`,
+      [ownerId, res.rows[0].id, JSON.stringify({ amountInr: Math.round(amountInr) })],
+    );
+    return res.rows[0];
   }
 
   async cancelBooking(userId: string, bookingId: string) {

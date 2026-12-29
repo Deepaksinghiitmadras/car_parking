@@ -342,4 +342,50 @@ export class AdminService {
     await this.db.query(`DELETE FROM promo_codes WHERE id = $1`, [id]);
     return { deleted: true };
   }
+
+  async listPayoutRequests() {
+    const res = await this.db.query(
+      `SELECT pr.*, u.name AS owner_name, u.mobile AS owner_mobile, u.email AS owner_email,
+              op.aadhaar_name, op.identity_status, op.payout_profile_reference, op.address AS owner_address
+       FROM payout_requests pr
+       JOIN users u ON u.id = pr.owner_id
+       LEFT JOIN owner_profiles op ON op.user_id = u.id
+       ORDER BY pr.created_at DESC
+       LIMIT 100`,
+    );
+    return res.rows;
+  }
+
+  async processPayoutRequest(
+    adminId: string,
+    requestId: string,
+    status: 'PAID' | 'REJECTED',
+    note?: string,
+  ) {
+    return this.db.transaction(async (client) => {
+      const reqRes = await client.query<{ id: string; owner_id: string; amount_inr: number }>(
+        `UPDATE payout_requests SET status = $2, note = COALESCE($3, note), processed_at = NOW()
+         WHERE id = $1 AND status = 'PENDING' RETURNING *`,
+        [requestId, status, note?.trim() || null],
+      );
+      if (reqRes.rows.length === 0) {
+        throw new NotFoundException('Pending payout request not found');
+      }
+      const pr = reqRes.rows[0];
+      if (status === 'PAID') {
+        const batchRef = `REQ-${Date.now()}`;
+        await client.query(
+          `INSERT INTO payouts (owner_id, batch_reference, gross_inr, fees_inr, net_inr, status)
+           VALUES ($1, $2, $3, 0, $3, 'PAID')`,
+          [pr.owner_id, batchRef, pr.amount_inr],
+        );
+      }
+      await client.query(
+        `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata)
+         VALUES ($1, 'PAYOUT_REQUEST_PROCESSED', 'PAYOUT_REQUEST', $2, $3)`,
+        [adminId, requestId, JSON.stringify({ status, amountInr: pr.amount_inr, note })],
+      );
+      return pr;
+    });
+  }
 }

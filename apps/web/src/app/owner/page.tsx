@@ -2,9 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Plus, ImagePlus, LocateFixed, CheckCircle2, Search, AlertTriangle, QrCode } from 'lucide-react';
+import { Plus, ImagePlus, LocateFixed, CheckCircle2, AlertTriangle, Download, Eye } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
-import { QrScannerModal } from '@/components/QrScannerModal';
 import { apiFetch, AuthUser } from '@/lib/api';
 
 const PinPickerMap = dynamic(
@@ -74,10 +73,13 @@ export default function OwnerPage() {
     totalEarnedInr: number;
     paidInr: number;
     pendingInr: number;
+    payouts?: { id: string; batch_reference: string; net_inr: number; status: string; created_at: string }[];
+    payoutRequests?: { id: string; amount_inr: number; status: string; note: string | null; created_at: string }[];
   } | null>(null);
-
-  const [verifyQuery, setVerifyQuery] = useState('');
-  const [verifyResults, setVerifyResults] = useState<VerifiedCustomerResult[]>([]);
+  const [payoutRequestAmt, setPayoutRequestAmt] = useState('');
+  const [bookingFilterStatus, setBookingFilterStatus] = useState('ALL');
+  const [bookingSearch, setBookingSearch] = useState('');
+  const [selectedBookingDetail, setSelectedBookingDetail] = useState<OwnerBooking | null>(null);
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingSpace, setEditingSpace] = useState<OwnerSpace | null>(null);
@@ -131,6 +133,15 @@ export default function OwnerPage() {
     weekdayDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
     weekdayOpen: '08:00',
     weekdayClose: '22:00',
+    daySchedule: {
+      Mon: { enabled: true, open: '08:00', close: '22:00' },
+      Tue: { enabled: true, open: '08:00', close: '22:00' },
+      Wed: { enabled: true, open: '08:00', close: '22:00' },
+      Thu: { enabled: true, open: '08:00', close: '22:00' },
+      Fri: { enabled: true, open: '08:00', close: '22:00' },
+      Sat: { enabled: true, open: '08:00', close: '22:00' },
+      Sun: { enabled: true, open: '08:00', close: '22:00' },
+    } as Record<string, { enabled: boolean; open: string; close: string }>,
     availableFrom: new Date().toISOString().slice(0, 16),
     availableUntil: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 16),
     photos: [] as {
@@ -165,6 +176,8 @@ export default function OwnerPage() {
           totalEarnedInr: number;
           paidInr: number;
           pendingInr: number;
+          payouts?: { id: string; batch_reference: string; net_inr: number; status: string; created_at: string }[];
+          payoutRequests?: { id: string; amount_inr: number; status: string; note: string | null; created_at: string }[];
         }>('/bookings/owner/payouts'),
         apiFetch<{
           aadhaar_name?: string;
@@ -451,9 +464,10 @@ export default function OwnerPage() {
           ...form,
           listingOtp: listingOtp.trim(),
           weekdaySchedule: {
-            days: form.weekdayDays,
-            open: form.weekdayOpen,
-            close: form.weekdayClose,
+            days: Object.entries(form.daySchedule)
+              .filter(([, v]) => v.enabled)
+              .map(([k]) => k),
+            perDay: form.daySchedule,
           },
           availableFrom: new Date(form.availableFrom).toISOString(),
           availableUntil: new Date(form.availableUntil).toISOString(),
@@ -508,39 +522,39 @@ export default function OwnerPage() {
     loadOwnerData();
   }
 
-  async function runCustomerVerification(rawQuery: string) {
-    if (!rawQuery.trim()) return;
+  async function handleRequestPayout(e: React.FormEvent) {
+    e.preventDefault();
+    setMessage('');
+    const amt = Number(payoutRequestAmt);
+    if (!amt || amt <= 0) {
+      setMessage('Enter a valid payout amount.');
+      return;
+    }
     try {
-      const rows = await apiFetch<VerifiedCustomerResult[]>('/bookings/owner/verify-customer', {
+      await apiFetch('/bookings/owner/payout-request', {
         method: 'POST',
-        body: JSON.stringify({ query: rawQuery }),
+        body: JSON.stringify({ amountInr: amt }),
       });
-      setVerifyResults(rows);
-      if (rows.length === 0) {
-        setMessage('No matching reservation found for your spaces.');
-      }
+      setPayoutRequestAmt('');
+      setMessage(`Payout request for ₹${amt} submitted to Admin!`);
+      loadOwnerData(false);
     } catch (err: unknown) {
-      setMessage(err instanceof Error ? err.message : 'Verification failed');
+      setMessage(err instanceof Error ? err.message : 'Payout request failed');
     }
   }
 
-  async function handleVerifyCustomer(e: React.FormEvent) {
-    e.preventDefault();
-    await runCustomerVerification(verifyQuery);
-  }
-
-  async function handleOwnerCheckInOut(bookingId: string, action: 'CHECK_IN' | 'CHECK_OUT') {
-    await apiFetch(`/bookings/owner/${bookingId}/action`, {
-      method: 'POST',
-      body: JSON.stringify({ action }),
-    });
-    setMessage(
-      action === 'CHECK_IN'
-        ? 'Driver Checked-In! Parking billing timer started.'
-        : 'Parking session Completed & checkout time recorded.',
-    );
-    await runCustomerVerification(verifyQuery);
-    loadOwnerData();
+  function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
+    const csv = [
+      headers.join(','),
+      ...rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')),
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function handleCustomAvailability(e: React.FormEvent) {
@@ -610,7 +624,7 @@ export default function OwnerPage() {
           <div>
             <h1 className="text-2xl font-bold text-[#0A2E5C]">Parking Owner Portal</h1>
             <p className="text-sm text-slate-600">
-              Same-day payout processing, credited within 3 business days. Platform fee: 10% (you keep 90%).
+              Same-day payout processing, credited within 3 business days.
             </p>
           </div>
           {user && (user.role === 'OWNER' || user.role === 'ADMIN') && (
@@ -671,23 +685,52 @@ export default function OwnerPage() {
             ) : null}
 
             {payoutSummary && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <p className="text-[11px] font-semibold uppercase text-slate-500">Gross Collection</p>
-                  <p className="mt-1 text-xl font-bold text-[#0A2E5C]">₹{payoutSummary.grossInr}</p>
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <p className="text-[11px] font-semibold uppercase text-slate-500">Your Earning</p>
+                    <p className="mt-1 text-xl font-bold text-[#56B400]">₹{payoutSummary.totalEarnedInr}</p>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <p className="text-[11px] font-semibold uppercase text-slate-500">Settled / Paid</p>
+                    <p className="mt-1 text-xl font-bold text-[#0A2E5C]">₹{payoutSummary.paidInr}</p>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <p className="text-[11px] font-semibold uppercase text-slate-500">Pending (3-day credit)</p>
+                    <p className="mt-1 text-xl font-bold text-[#0052A5]">₹{payoutSummary.pendingInr}</p>
+                  </div>
                 </div>
-                <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <p className="text-[11px] font-semibold uppercase text-slate-500">Your Share (90%)</p>
-                  <p className="mt-1 text-xl font-bold text-[#56B400]">₹{payoutSummary.totalEarnedInr}</p>
-                </div>
-                <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <p className="text-[11px] font-semibold uppercase text-slate-500">Settled / Paid</p>
-                  <p className="mt-1 text-xl font-bold text-[#0A2E5C]">₹{payoutSummary.paidInr}</p>
-                </div>
-                <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <p className="text-[11px] font-semibold uppercase text-slate-500">Pending (3-day credit)</p>
-                  <p className="mt-1 text-xl font-bold text-[#0052A5]">₹{payoutSummary.pendingInr}</p>
-                </div>
+
+                {/* Request Payout Form */}
+                <form
+                  onSubmit={handleRequestPayout}
+                  className="rounded-2xl border border-sky-200 bg-white p-4 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div>
+                    <h3 className="text-sm font-bold text-[#0A2E5C]">Request Payout</h3>
+                    <p className="text-xs text-slate-500">
+                      Available to redeem: <strong>₹{payoutSummary.pendingInr}</strong>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      max={payoutSummary.pendingInr || undefined}
+                      placeholder="Amount ₹"
+                      value={payoutRequestAmt}
+                      onChange={(e) => setPayoutRequestAmt(e.target.value)}
+                      className="w-32 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="submit"
+                      disabled={payoutSummary.pendingInr <= 0}
+                      className="rounded-xl bg-[#56B400] px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+                    >
+                      Request Payout
+                    </button>
+                  </div>
+                </form>
               </div>
             )}
 
@@ -796,91 +839,7 @@ export default function OwnerPage() {
               </form>
             )}
 
-            {/* Verify Arriving Customer (Replaces Guard Gate) */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
-              <h2 className="text-base font-bold text-[#0A2E5C]">
-                Verify Arriving Driver (6-Digit Entry Code / Vehicle No. / Mobile)
-              </h2>
-              <form onSubmit={handleVerifyCustomer} className="flex gap-2">
-                <input
-                  value={verifyQuery}
-                  onChange={(e) => setVerifyQuery(e.target.value)}
-                  placeholder="Enter 6-digit code (e.g. CP7K9M), Vehicle Plate, or Mobile..."
-                  className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
-                <button
-                  type="submit"
-                  className="flex items-center gap-1 rounded-xl bg-[#0052A5] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0A2E5C]"
-                >
-                  <Search className="h-4 w-4" /> Verify
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowQrScanner(true)}
-                  className="flex items-center gap-1 rounded-xl bg-[#56B400] px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
-                >
-                  <QrCode className="h-4 w-4" /> Scan QR
-                </button>
-              </form>
-              {showQrScanner && (
-                <QrScannerModal
-                  onClose={() => setShowQrScanner(false)}
-                  onScan={(decoded) => {
-                    setShowQrScanner(false);
-                    setVerifyQuery(decoded);
-                    runCustomerVerification(decoded);
-                  }}
-                />
-              )}
-              {verifyResults.length > 0 && (
-                <div className="space-y-2">
-                  {verifyResults.map((r) => (
-                    <div
-                      key={r.id}
-                      className="rounded-xl border border-sky-200 bg-sky-50/60 p-3 text-xs flex flex-wrap justify-between items-center gap-3"
-                    >
-                      <div>
-                        <p className="font-bold text-[#0A2E5C]">
-                          {r.customer_name} ({r.customer_mobile}) • {r.vehicle_registration} ({r.vehicle_type})
-                        </p>
-                        <p className="text-slate-600">
-                          Code: <strong className="font-mono">{r.verification_code}</strong> • Slot{' '}
-                          {r.slot_reference} • Status: <strong>{r.status}</strong>
-                          {r.checked_in_at && (
-                            <span className="ml-2 text-emerald-700">
-                              • Started: {new Date(r.checked_in_at).toLocaleTimeString()}
-                            </span>
-                          )}
-                          {r.checked_out_at && (
-                            <span className="ml-2 text-blue-700">
-                              • Ended: {new Date(r.checked_out_at).toLocaleTimeString()}
-                            </span>
-                          )}
-                        </p>
-                      </div>
-                      <div className="flex gap-2">
-                        {r.status === 'CONFIRMED' && (
-                          <button
-                            onClick={() => handleOwnerCheckInOut(r.id, 'CHECK_IN')}
-                            className="rounded-lg bg-[#56B400] px-3 py-1.5 font-semibold text-white"
-                          >
-                            Mark Checked-In
-                          </button>
-                        )}
-                        {r.status === 'CHECKED_IN' && (
-                          <button
-                            onClick={() => handleOwnerCheckInOut(r.id, 'CHECK_OUT')}
-                            className="rounded-lg bg-[#0052A5] px-3 py-1.5 font-semibold text-white"
-                          >
-                            Mark Completed
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+            {/* Verify Arriving Driver removed per Phase 3 */}
 
             {showAddForm && (
               <form
@@ -1030,56 +989,72 @@ export default function OwnerPage() {
                   </div>
                 </div>
 
-                {/* Weekly Availability Schedule */}
+                {/* Per-Day Weekly Availability Schedule */}
                 <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
                   <label className="block text-xs font-bold text-slate-700">
-                    Weekly Availability Schedule
+                    Weekly Availability Schedule (Set open/close time per day)
                   </label>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="space-y-1.5">
                     {WEEKDAYS.map((day) => {
-                      const active = form.weekdayDays.includes(day);
+                      const cfg = form.daySchedule[day] || { enabled: true, open: '08:00', close: '22:00' };
                       return (
-                        <button
-                          key={day}
-                          type="button"
-                          onClick={() =>
-                            setForm({
-                              ...form,
-                              weekdayDays: active
-                                ? form.weekdayDays.filter((d) => d !== day)
-                                : [...form.weekdayDays, day],
-                            })
-                          }
-                          className={`rounded-lg px-3 py-1 text-xs font-semibold border ${
-                            active
-                              ? 'bg-[#0052A5] text-white border-[#0052A5]'
-                              : 'bg-white text-slate-600 border-slate-300'
-                          }`}
-                        >
-                          {day}
-                        </button>
+                        <div key={day} className="flex flex-wrap items-center gap-2 text-xs bg-white rounded-lg border border-slate-200 px-3 py-1.5">
+                          <label className="flex items-center gap-1.5 w-16 font-semibold text-[#0A2E5C] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={cfg.enabled}
+                              onChange={(e) =>
+                                setForm({
+                                  ...form,
+                                  daySchedule: {
+                                    ...form.daySchedule,
+                                    [day]: { ...cfg, enabled: e.target.checked },
+                                  },
+                                })
+                              }
+                            />
+                            {day}
+                          </label>
+                          {cfg.enabled ? (
+                            <>
+                              <input
+                                type="time"
+                                value={cfg.open}
+                                onChange={(e) =>
+                                  setForm({
+                                    ...form,
+                                    daySchedule: {
+                                      ...form.daySchedule,
+                                      [day]: { ...cfg, open: e.target.value },
+                                    },
+                                  })
+                                }
+                                className="rounded border border-slate-300 px-2 py-0.5 text-xs"
+                              />
+                              <span className="text-slate-400">to</span>
+                              <input
+                                type="time"
+                                value={cfg.close}
+                                onChange={(e) =>
+                                  setForm({
+                                    ...form,
+                                    daySchedule: {
+                                      ...form.daySchedule,
+                                      [day]: { ...cfg, close: e.target.value },
+                                    },
+                                  })
+                                }
+                                className="rounded border border-slate-300 px-2 py-0.5 text-xs"
+                              />
+                            </>
+                          ) : (
+                            <span className="text-slate-400 italic">Closed</span>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                    <div>
-                      <span className="block text-[11px] text-slate-500">Daily Open</span>
-                      <input
-                        type="time"
-                        value={form.weekdayOpen}
-                        onChange={(e) => setForm({ ...form, weekdayOpen: e.target.value })}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <span className="block text-[11px] text-slate-500">Daily Close</span>
-                      <input
-                        type="time"
-                        value={form.weekdayClose}
-                        onChange={(e) => setForm({ ...form, weekdayClose: e.target.value })}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
-                      />
-                    </div>
+                  <div className="grid grid-cols-2 gap-2 pt-1">
                     <div>
                       <span className="block text-[11px] text-slate-500">Listing Start Date</span>
                       <input
@@ -1172,19 +1147,8 @@ export default function OwnerPage() {
                         </div>
                       )}
                       {form.facilities.includes('CAR_CLEANING') && (
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
-                            Car Washing / Cleaning Fee (₹ per wash)
-                          </label>
-                          <input
-                            type="number"
-                            placeholder="e.g. 150"
-                            value={form.carCleaningCostInr}
-                            onChange={(e) =>
-                              setForm({ ...form, carCleaningCostInr: Number(e.target.value) })
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                          />
+                        <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] text-[#0A2E5C]">
+                          <strong>Car Cleaning:</strong> Managed &amp; priced by City Parking India Admin when a driver selects Car Cleaning.
                         </div>
                       )}
                     </div>
@@ -1313,9 +1277,35 @@ export default function OwnerPage() {
 
             {/* My Parking Spaces */}
             <section>
-              <h2 className="text-lg font-bold text-[#0A2E5C] mb-3">
-                My Parking Spaces ({spaces.length})
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h2 className="text-lg font-bold text-[#0A2E5C]">
+                  My Parking Spaces ({spaces.length})
+                </h2>
+                {spaces.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadCsv(
+                        'my-parking-spaces.csv',
+                        ['ListingCode', 'Title', 'Society', 'Slot', 'Locality', 'City', 'RateINR', 'Status'],
+                        spaces.map((s) => [
+                          s.listing_code,
+                          s.title,
+                          s.society_name,
+                          s.slot_reference,
+                          s.locality,
+                          s.city,
+                          s.hourly_rate_inr,
+                          s.status,
+                        ]),
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Export Spaces CSV
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {spaces.map((s) => (
                   <div key={s.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
@@ -1405,9 +1395,55 @@ export default function OwnerPage() {
 
             {/* Reservations */}
             <section>
-              <h2 className="text-lg font-bold text-[#0A2E5C] mb-3">
-                Reservations &amp; Earnings ({bookings.length})
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h2 className="text-lg font-bold text-[#0A2E5C]">
+                  Reservations &amp; Earnings ({bookings.length})
+                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    value={bookingSearch}
+                    onChange={(e) => setBookingSearch(e.target.value)}
+                    placeholder="Filter by code, driver, plate..."
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                  <select
+                    value={bookingFilterStatus}
+                    onChange={(e) => setBookingFilterStatus(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    <option value="CONFIRMED">Confirmed</option>
+                    <option value="CHECKED_IN">Checked In</option>
+                    <option value="COMPLETED">Completed</option>
+                    <option value="EXPIRED">Expired</option>
+                    <option value="CANCELLED">Cancelled</option>
+                  </select>
+                  {bookings.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadCsv(
+                          'owner-bookings.csv',
+                          ['BookingCode', 'Space', 'Driver', 'Vehicle', 'Start', 'End', 'Status', 'EarningINR'],
+                          bookings.map((b) => [
+                            b.booking_code,
+                            b.space_title,
+                            b.customer_name,
+                            b.vehicle_registration,
+                            b.start_at,
+                            b.end_at,
+                            b.status,
+                            b.owner_share_inr,
+                          ]),
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Export CSV
+                    </button>
+                  )}
+                </div>
+              </div>
               <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase text-slate-500">
@@ -1416,33 +1452,177 @@ export default function OwnerPage() {
                       <th className="px-4 py-3">Space</th>
                       <th className="px-4 py-3">Driver / Vehicle</th>
                       <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">Your Share (90%)</th>
+                      <th className="px-4 py-3">Earning</th>
+                      <th className="px-4 py-3">Details</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {bookings.map((b) => (
-                      <tr key={b.id}>
-                        <td className="px-4 py-3 font-mono text-xs">
-                          {b.booking_code}
-                          {b.verification_code && (
-                            <div className="text-[#0052A5] font-bold">Code: {b.verification_code}</div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">{b.space_title}</td>
-                        <td className="px-4 py-3 text-xs">
-                          {b.customer_name} ({b.vehicle_registration})
-                        </td>
-                        <td className="px-4 py-3 text-xs font-semibold">{b.status}</td>
-                        <td className="px-4 py-3 font-bold text-[#56B400]">₹{b.owner_share_inr}</td>
-                      </tr>
-                    ))}
+                    {bookings
+                      .filter((b) =>
+                        bookingFilterStatus === 'ALL' ? true : b.status === bookingFilterStatus,
+                      )
+                      .filter((b) => {
+                        if (!bookingSearch.trim()) return true;
+                        const q = bookingSearch.trim().toLowerCase();
+                        return (
+                          b.booking_code.toLowerCase().includes(q) ||
+                          b.customer_name.toLowerCase().includes(q) ||
+                          (b.vehicle_registration || '').toLowerCase().includes(q) ||
+                          b.space_title.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((b) => (
+                        <tr key={b.id}>
+                          <td className="px-4 py-3 font-mono text-xs">
+                            {b.booking_code}
+                            {b.verification_code && (
+                              <div className="text-[#0052A5] font-bold">Code: {b.verification_code}</div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-xs font-medium">{b.space_title}</td>
+                          <td className="px-4 py-3 text-xs">
+                            {b.customer_name} ({b.vehicle_registration})
+                          </td>
+                          <td className="px-4 py-3 text-xs font-semibold">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] ${
+                                b.status === 'CONFIRMED' || b.status === 'COMPLETED'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : b.status === 'EXPIRED' || b.status === 'CANCELLED'
+                                    ? 'bg-slate-100 text-slate-500'
+                                    : 'bg-amber-50 text-amber-700'
+                              }`}
+                            >
+                              {b.status}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-bold text-[#56B400]">₹{b.owner_share_inr}</td>
+                          <td className="px-4 py-3">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedBookingDetail(b)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-[#0052A5]"
+                            >
+                              <Eye className="h-3 w-3" /> Details
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
                   </tbody>
                 </table>
               </div>
             </section>
+
+            {/* Payment History & Payout Requests */}
+            {payoutSummary && (
+              <section>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <h2 className="text-lg font-bold text-[#0A2E5C]">Payment History &amp; Payout Requests</h2>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadCsv(
+                        'owner-payment-history.csv',
+                        ['Type', 'Reference', 'AmountINR', 'Status', 'Date'],
+                        [
+                          ...(payoutSummary.payoutRequests || []).map((r) => [
+                            'REQUEST',
+                            r.id.slice(0, 8),
+                            r.amount_inr,
+                            r.status,
+                            r.created_at,
+                          ]),
+                          ...(payoutSummary.payouts || []).map((p) => [
+                            'SETTLEMENT',
+                            p.batch_reference,
+                            p.net_inr,
+                            p.status,
+                            p.created_at,
+                          ]),
+                        ],
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Export Payment History
+                  </button>
+                </div>
+                <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">Date</th>
+                        <th className="px-4 py-3">Type / Reference</th>
+                        <th className="px-4 py-3">Amount</th>
+                        <th className="px-4 py-3">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(payoutSummary.payoutRequests || []).map((r) => (
+                        <tr key={r.id}>
+                          <td className="px-4 py-2.5 text-slate-500">{new Date(r.created_at).toLocaleString()}</td>
+                          <td className="px-4 py-2.5 font-semibold text-[#0A2E5C]">
+                            Payout Request {r.note ? `• ${r.note}` : ''}
+                          </td>
+                          <td className="px-4 py-2.5 font-bold">₹{r.amount_inr}</td>
+                          <td className="px-4 py-2.5 font-semibold">{r.status}</td>
+                        </tr>
+                      ))}
+                      {(payoutSummary.payouts || []).map((p) => (
+                        <tr key={p.id}>
+                          <td className="px-4 py-2.5 text-slate-500">{new Date(p.created_at).toLocaleString()}</td>
+                          <td className="px-4 py-2.5 font-mono">{p.batch_reference}</td>
+                          <td className="px-4 py-2.5 font-bold text-[#56B400]">₹{p.net_inr}</td>
+                          <td className="px-4 py-2.5 font-semibold text-emerald-700">{p.status}</td>
+                        </tr>
+                      ))}
+                      {(payoutSummary.payoutRequests || []).length === 0 &&
+                        (payoutSummary.payouts || []).length === 0 && (
+                          <tr>
+                            <td colSpan={4} className="px-4 py-6 text-center text-slate-400">
+                              No payout requests or settlements yet.
+                            </td>
+                          </tr>
+                        )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
           </div>
         )}
       </main>
+
+      {selectedBookingDetail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-3 text-xs text-slate-700">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 className="text-base font-bold text-[#0A2E5C]">
+                Booking {selectedBookingDetail.booking_code}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSelectedBookingDetail(null)}
+                className="font-semibold text-slate-500"
+              >
+                Close
+              </button>
+            </div>
+            <p><strong>Space:</strong> {selectedBookingDetail.space_title}</p>
+            <p><strong>Driver:</strong> {selectedBookingDetail.customer_name}</p>
+            <p><strong>Vehicle:</strong> {selectedBookingDetail.vehicle_registration}</p>
+            <p>
+              <strong>Schedule:</strong> {new Date(selectedBookingDetail.start_at).toLocaleString()} →{' '}
+              {new Date(selectedBookingDetail.end_at).toLocaleString()}
+            </p>
+            <p>
+              <strong>Status:</strong> {selectedBookingDetail.status}{' '}
+              {selectedBookingDetail.status === 'EXPIRED' && '(Driver did not complete payment in 5 mins)'}
+            </p>
+            <p><strong>Your Earning:</strong> <span className="font-bold text-[#56B400]">₹{selectedBookingDetail.owner_share_inr}</span></p>
+          </div>
+        </div>
+      )}
 
       {editingSpace && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
