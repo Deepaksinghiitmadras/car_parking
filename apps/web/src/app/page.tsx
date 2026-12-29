@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { QRCodeSVG } from 'qrcode.react';
 import {
   MapPin,
   Clock,
@@ -72,14 +71,14 @@ interface SpaceFullDetails extends SpaceResult {
 }
 
 const BANNER_HIGHLIGHTS = [
-  { icon: Shield, label: 'Secure & Verified' },
-  { icon: Camera, label: 'Under CCTV Surveillance' },
+  { icon: Shield, label: 'Secure' },
+  { icon: Camera, label: 'CCTV Monitored' },
   { icon: Building2, label: 'Guarded Society' },
-  { icon: CheckCircle2, label: 'Easy Pay & Park' },
-  { icon: Clock, label: 'Last Minute Parking' },
-  { icon: Sparkles, label: 'Instant Booking (10 min before)' },
+  { icon: CheckCircle2, label: 'Easy Pay' },
+  { icon: Clock, label: 'Last Minute' },
+  { icon: Sparkles, label: 'Instant (10m)' },
   { icon: Zap, label: 'EV Charging' },
-  { icon: Sparkles, label: 'Car Cleaning Facility' },
+  { icon: Sparkles, label: 'Car Wash' },
 ];
 
 export default function HomePage() {
@@ -106,6 +105,10 @@ export default function HomePage() {
   });
 
   const [offerBanner, setOfferBanner] = useState('');
+  const [tickerIdx, setTickerIdx] = useState(0);
+  const [carouselIdx, setCarouselIdx] = useState(0);
+  const [showTermsModal, setShowTermsModal] = useState(false);
+  const [holdSecondsLeft, setHoldSecondsLeft] = useState(300);
   const [spaces, setSpaces] = useState<SpaceResult[]>([]);
   const [authUser, setAuthUser] = useState<ReturnType<typeof getStoredUser>>(null);
   const [loading, setLoading] = useState(false);
@@ -220,20 +223,42 @@ export default function HomePage() {
       }
     };
     window.addEventListener('ps-auth-changed', handler);
-    return () => window.removeEventListener('ps-auth-changed', handler);
+    const ticker = setInterval(() => {
+      setTickerIdx((i) => (i + 1) % BANNER_HIGHLIGHTS.length);
+    }, 2200);
+    const carousel = setInterval(() => {
+      setCarouselIdx((c) => (c + 1) % 2);
+    }, 4500);
+    return () => {
+      window.removeEventListener('ps-auth-changed', handler);
+      clearInterval(ticker);
+      clearInterval(carousel);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (bookingStep !== 'PAYMENT') return;
+    setHoldSecondsLeft(300);
+    const timer = setInterval(() => {
+      setHoldSecondsLeft((s) => (s > 0 ? s - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [bookingStep]);
 
   async function refreshQuote(
     space: SpaceResult,
     ev = includeEvCharging,
     clean = includeCarCleaning,
     promo = promoCode,
+    hrs = durationHours,
   ) {
-    const { startAt, endAt } = computeWindow();
-    const isMonthly = durationHours === 720;
+    const start = new Date(startDateTime);
+    const end = new Date(start.getTime() + hrs * 60 * 60 * 1000);
+    const isMonthly = hrs === 720;
+    const uid = authUser?.id || getStoredUser()?.id;
     const q = await apiFetch<PriceBreakdown>(
-      `/bookings/quote?spaceId=${space.id}&startAt=${encodeURIComponent(startAt)}&endAt=${encodeURIComponent(endAt)}${promo ? `&promoCode=${encodeURIComponent(promo)}` : ''}${ev ? '&evCharging=true' : ''}${clean ? '&carCleaning=true' : ''}${isMonthly ? '&monthlyPass=true' : ''}`,
+      `/bookings/quote?spaceId=${space.id}&startAt=${encodeURIComponent(start.toISOString())}&endAt=${encodeURIComponent(end.toISOString())}${promo ? `&promoCode=${encodeURIComponent(promo)}` : ''}${ev ? '&evCharging=true' : ''}${clean ? '&carCleaning=true' : ''}${isMonthly ? '&monthlyPass=true' : ''}${uid ? `&userId=${encodeURIComponent(uid)}` : ''}`,
     );
     setQuote(q);
   }
@@ -302,6 +327,11 @@ export default function HomePage() {
     if (!selectedSpace) return;
     if (!getStoredUser()) {
       setError('Please Sign In first.');
+      return;
+    }
+    const cleanPlate = vehicleReg.trim().toUpperCase();
+    if (!/^[A-Z]{2}\s?\d{1,2}\s?[A-Z]{1,3}\s?\d{1,4}$/.test(cleanPlate)) {
+      setError('Please enter a valid Indian Vehicle Registration Number (e.g. DL 01 AB 1234).');
       return;
     }
     setError('');
@@ -422,38 +452,109 @@ export default function HomePage() {
       )}
 
       <main className="mx-auto max-w-6xl px-4 py-6">
-        {/* Top Feature Highlights Strip */}
-        <section className="mb-6 flex flex-wrap items-center justify-center gap-2">
-          {BANNER_HIGHLIGHTS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <span
-                key={item.label}
-                className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0A2E5C] shadow-xs"
-              >
-                <Icon className="h-3.5 w-3.5 text-[#56B400]" />
-                {item.label}
-              </span>
-            );
-          })}
-        </section>
-
         {!authUser ? (
           /* Welcome Page for Visitors (Light Theme) */
-          <section className="space-y-8">
+          <section className="space-y-6">
+            {/* Single-Line Dynamic Keyword Ticker */}
+            <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap rounded-2xl border border-sky-200 bg-white px-3 py-2 shadow-xs">
+              {BANNER_HIGHLIGHTS.map((item, idx) => {
+                const Icon = item.icon;
+                const active = idx === tickerIdx;
+                return (
+                  <span
+                    key={item.label}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition shrink-0 ${
+                      active
+                        ? 'bg-[#0052A5] text-white shadow-xs'
+                        : 'bg-sky-50 text-[#0A2E5C]'
+                    }`}
+                  >
+                    <Icon className={`h-3 w-3 ${active ? 'text-lime-300' : 'text-[#56B400]'}`} />
+                    {item.label}
+                  </span>
+                );
+              })}
+            </div>
+
+            {/* Top Carousel: FOR DRIVERS / FOR SPACE OWNERS */}
+            <div className="rounded-3xl border border-sky-200 bg-white p-6 sm:p-8 shadow-sm">
+              <div className="flex items-center justify-between gap-4 mb-4">
+                <span className="inline-block rounded-full bg-sky-50 px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider text-[#0052A5]">
+                  {carouselIdx === 0 ? 'FOR DRIVERS' : 'FOR SPACE OWNERS'}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {[0, 1].map((idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setCarouselIdx(idx)}
+                      className={`h-2.5 rounded-full transition-all ${
+                        carouselIdx === idx ? 'w-7 bg-[#0052A5]' : 'w-2.5 bg-slate-200'
+                      }`}
+                      aria-label={`Slide ${idx + 1}`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {carouselIdx === 0 ? (
+                <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+                  <div>
+                    <h2 className="text-2xl sm:text-4xl font-extrabold text-[#0A2E5C] leading-tight">
+                      FOR DRIVERS — Plan Ahead or Park On-The-Spot
+                    </h2>
+                    <p className="mt-2 text-sm text-slate-600 max-w-2xl">
+                      Discover verified residential &amp; commercial bays near offices, metros, and markets. Book hourly or daily with live Google Maps traffic &amp; optional EV charging / car wash.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new CustomEvent('ps-open-signin', { detail: { role: 'CUSTOMER', tab: 'SIGNIN' } }),
+                      )
+                    }
+                    className="shrink-0 rounded-xl bg-[#0052A5] px-6 py-3.5 text-sm font-bold text-white hover:bg-[#0A2E5C] shadow-sm"
+                  >
+                    Driver Sign In / Book Now
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+                  <div>
+                    <h2 className="text-2xl sm:text-4xl font-extrabold text-[#0A2E5C] leading-tight">
+                      FOR SPACE OWNERS — Turn Idle Bays Into Steady Income
+                    </h2>
+                    <p className="mt-2 text-sm text-slate-600 max-w-2xl">
+                      Monetize unused society, residential, or commercial parking spaces. Set per-day schedules, offer monthly passes, and request payouts anytime.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new CustomEvent('ps-open-signin', { detail: { role: 'OWNER', tab: 'SIGNUP' } }),
+                      )
+                    }
+                    className="shrink-0 rounded-xl bg-[#56B400] px-6 py-3.5 text-sm font-bold text-white hover:bg-emerald-700 shadow-sm"
+                  >
+                    List Your Parking Space
+                  </button>
+                </div>
+              )}
+            </div>
+
             <div className="overflow-hidden rounded-3xl border border-sky-200 bg-white shadow-sm">
               <img
                 src="/banner.png"
-                alt="City Parking India — Find Your Spot. Park with Ease."
+                alt="City Parking India — Find Your Spot. Book Your Space. Earn from Your Space."
                 className="w-full max-h-[340px] object-cover"
               />
               <div className="p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6">
-                <div className="max-w-xl">
-                  <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0A2E5C]">
-                    India&apos;s Smart Marketplace for Verified Society Parking
+                <div className="max-w-2xl">
+                  <h1 className="text-2xl sm:text-4xl font-extrabold text-[#0A2E5C] leading-tight">
+                    City Parking India — Find Your Spot. Book Your Space. Earn from Your Space.
                   </h1>
                   <p className="mt-2 text-sm text-slate-600">
-                    Book secure, CCTV-monitored residential &amp; society parking bays up to 10 minutes before arrival — or turn your unused parking slot into steady monthly income.
+                    Headquarters: New Delhi, India • <span className="font-semibold text-[#0052A5]">cityparking.in</span>
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-3 shrink-0">
@@ -465,7 +566,7 @@ export default function HomePage() {
                     }
                     className="rounded-xl bg-[#0052A5] px-5 py-3 text-sm font-semibold text-white hover:bg-[#0A2E5C] shadow-sm"
                   >
-                    Driver Sign In / Book Now
+                    Driver Sign In
                   </button>
                   <button
                     onClick={() =>
@@ -475,71 +576,9 @@ export default function HomePage() {
                     }
                     className="rounded-xl border border-[#56B400] bg-lime-50 px-5 py-3 text-sm font-semibold text-[#3a7a00] hover:bg-lime-100"
                   >
-                    List Your Parking Space
+                    Owner Sign Up
                   </button>
                 </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-xs">
-                <h3 className="font-bold text-[#0A2E5C]">1. Find Nearby Verified Bays</h3>
-                <p className="mt-1 text-xs text-slate-600">
-                  Auto-detect your location, filter by 2-wheeler / 4-wheeler, EV charging, or Car Cleaning.
-                </p>
-              </div>
-              <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-xs">
-                <h3 className="font-bold text-[#0A2E5C]">2. Pay &amp; Get Signed QR + Entry Code</h3>
-                <p className="mt-1 text-xs text-slate-600">
-                  Instant UPI/Card checkout via Razorpay with anti-fraud signed QR pass &amp; 6-digit code sent to your email.
-                </p>
-              </div>
-              <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-xs">
-                <h3 className="font-bold text-[#0A2E5C]">3. Earn From Unused Spaces</h3>
-                <p className="mt-1 text-xs text-slate-600">
-                  Set weekday hours, accept monthly passes, and receive payouts within 3 days.
-                </p>
-              </div>
-            </div>
-
-            {/* Dual-Sided Marketplace Overview (Inspired by City Parking India profile) */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="rounded-2xl border border-sky-100 bg-white p-6 shadow-xs">
-                <span className="inline-block rounded-full bg-sky-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#0052A5]">
-                  For Drivers
-                </span>
-                <h3 className="mt-2 text-lg font-bold text-[#0A2E5C]">
-                  Plan Ahead or Park On-The-Spot
-                </h3>
-                <ul className="mt-3 space-y-1.5 text-xs text-slate-600">
-                  <li>• Instant location-based discovery near offices, metros, and markets</li>
-                  <li>• Advance reservations or last-minute hourly &amp; daily bookings</li>
-                  <li>• Transparent hourly pricing with optional EV charging &amp; car wash</li>
-                  <li>• Live drive-time estimate and tamper-proof QR check-in</li>
-                </ul>
-              </div>
-              <div className="rounded-2xl border border-lime-200 bg-white p-6 shadow-xs">
-                <span className="inline-block rounded-full bg-lime-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#3a7a00]">
-                  For Space Owners
-                </span>
-                <h3 className="mt-2 text-lg font-bold text-[#0A2E5C]">
-                  Turn Idle Parking Bays Into Steady Income
-                </h3>
-                <ul className="mt-3 space-y-1.5 text-xs text-slate-600">
-                  <li>• Monetize unused residential, society, or commercial bays</li>
-                  <li>• Full control over weekday schedules, block-outs &amp; monthly passes</li>
-                  <li>• Built-in driver verification via 6-digit code or camera QR scan</li>
-                  <li>• Keep 90% of earnings with same-day settlement processing</li>
-                </ul>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 bg-white px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
-              <div>
-                <strong className="text-[#0A2E5C]">City Parking India</strong> — Find Your Spot. Book Your Space. Earn from Your Space.
-              </div>
-              <div className="text-slate-500">
-                Headquarters: New Delhi, India • <span className="font-semibold text-[#0052A5]">cityparking.in</span>
               </div>
             </div>
           </section>
@@ -808,6 +847,7 @@ export default function HomePage() {
                   <ParkingMap
                     spaces={displayedSpaces}
                     durationHours={durationHours}
+                    userCoords={userCoords}
                     onSelectSpace={(id) => {
                       const found = displayedSpaces.find((s) => s.id === id);
                       if (found) openReserveModal(found);
@@ -998,15 +1038,67 @@ export default function HomePage() {
 
             {bookingStep === 'QUOTE' && quote && (
               <div className="space-y-4">
+                {/* Add/Subtract Hours Stepper */}
+                <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs">
+                  <span className="font-bold text-[#0A2E5C]">Booking Duration</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = Math.max(1, durationHours - 1);
+                        setDurationHours(next);
+                        refreshQuote(selectedSpace, includeEvCharging, includeCarCleaning, promoCode, next);
+                      }}
+                      className="h-7 w-7 rounded-lg border border-slate-300 bg-slate-50 font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      -
+                    </button>
+                    <span className="min-w-[52px] text-center font-bold text-sm text-[#0A2E5C]">
+                      {durationHours === 720 ? '30d Pass' : `${durationHours} hr${durationHours > 1 ? 's' : ''}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = durationHours === 720 ? 720 : Math.min(24, durationHours + 1);
+                        setDurationHours(next);
+                        refreshQuote(selectedSpace, includeEvCharging, includeCarCleaning, promoCode, next);
+                      }}
+                      className="h-7 w-7 rounded-lg border border-slate-300 bg-slate-50 font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
                 <div className="rounded-xl bg-sky-50/60 border border-sky-100 p-4 text-sm space-y-1.5">
                   <div className="flex justify-between">
-                    <span className="text-slate-600">Parking &amp; Add-ons ({durationHours} hrs)</span>
-                    <span className="font-medium">₹{quote.parkingChargeInr}</span>
+                    <span className="text-slate-600">
+                      Base Parking ({quote.hours ?? durationHours}h × ₹{quote.hourlyRateInr ?? selectedSpace.hourly_rate_inr}/hr)
+                    </span>
+                    <span className="font-medium">₹{quote.baseParkingInr ?? quote.parkingChargeInr}</span>
                   </div>
+                  {quote.evAddonInr && quote.evAddonInr > 0 ? (
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">EV Charging Add-on</span>
+                      <span className="font-medium">₹{quote.evAddonInr}</span>
+                    </div>
+                  ) : null}
+                  {quote.cleanAddonInr && quote.cleanAddonInr > 0 ? (
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">Car Cleaning Add-on</span>
+                      <span className="font-medium">₹{quote.cleanAddonInr}</span>
+                    </div>
+                  ) : null}
                   <div className="flex justify-between">
                     <span className="text-slate-600">GST (18% on platform fee)</span>
                     <span className="font-medium">₹{quote.gstInr}</span>
                   </div>
+                  {quote.coinsAppliedInr && quote.coinsAppliedInr > 0 ? (
+                    <div className="flex justify-between text-[#3a7a00]">
+                      <span>Rewards Wallet Coins Auto-Applied</span>
+                      <span className="font-semibold">-₹{quote.coinsAppliedInr}</span>
+                    </div>
+                  ) : null}
                   {quote.discountInr && quote.discountInr > 0 ? (
                     <div className="flex justify-between text-emerald-700">
                       <span>Promo Discount ({promoCode.toUpperCase()})</span>
@@ -1064,7 +1156,7 @@ export default function HomePage() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Vehicle Registration Number
+                    Vehicle Registration Number <span className="text-red-600">*</span>
                   </label>
                   {savedVehicles.length > 0 && (
                     <div className="mb-2 flex flex-wrap gap-1.5">
@@ -1104,13 +1196,17 @@ export default function HomePage() {
                   onClick={handleHoldAndPay}
                   className="w-full rounded-xl bg-[#0052A5] py-3 text-sm font-semibold text-white hover:bg-[#0A2E5C]"
                 >
-                  Lock Slot (7 min Hold) &amp; Proceed to Razorpay
+                  Proceed to Pay
                 </button>
                 <p className="text-center text-[11px] text-slate-500">
                   By booking, you agree to our{' '}
-                  <a href="/legal" target="_blank" className="text-[#0052A5] underline">
+                  <button
+                    type="button"
+                    onClick={() => setShowTermsModal(true)}
+                    className="text-[#0052A5] underline font-semibold"
+                  >
                     Terms &amp; Cancellation Policy
-                  </a>
+                  </button>
                   .
                 </p>
 
@@ -1178,16 +1274,21 @@ export default function HomePage() {
 
             {bookingStep === 'PAYMENT' && holdData && (
               <div className="space-y-4">
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                  <p className="font-semibold">Slot Locked for 7 Minutes</p>
-                  <p className="text-xs mt-1">
-                    Booking Ref: <strong>{holdData.booking.booking_code}</strong> • Order:{' '}
-                    <code>{holdData.razorpayOrderId}</code>
-                  </p>
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 flex items-center justify-between">
+                  <div>
+                    <p className="font-semibold">Slot Reserved — Complete Payment</p>
+                    <p className="text-xs mt-1">
+                      Booking Ref: <strong>{holdData.booking.booking_code}</strong>
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-white px-3 py-1.5 font-mono text-sm font-extrabold text-amber-800 border border-amber-300">
+                    {String(Math.floor(holdSecondsLeft / 60)).padStart(2, '0')}:
+                    {String(holdSecondsLeft % 60).padStart(2, '0')}
+                  </div>
                 </div>
 
                 <p className="text-sm text-slate-700">
-                  Amount to pay: <strong>₹{holdData.booking.total_inr}</strong> (UPI, Cards, NetBanking via Razorpay)
+                  Amount to pay: <strong>₹{holdData.booking.total_inr}</strong> (UPI, Cards, NetBanking)
                 </p>
 
                 {holdData.devMode ? (
@@ -1195,14 +1296,14 @@ export default function HomePage() {
                     onClick={handleDevConfirm}
                     className="w-full rounded-xl bg-[#56B400] py-3 text-sm font-semibold text-white hover:bg-emerald-700"
                   >
-                    Simulate Razorpay Payment Success (Dev Mode)
+                    Complete Test Payment (Dev Mode)
                   </button>
                 ) : (
                   <button
                     onClick={handleOpenRazorpay}
                     className="w-full rounded-xl bg-[#0052A5] py-3 text-sm font-semibold text-white hover:bg-[#0A2E5C]"
                   >
-                    Pay ₹{holdData.booking.total_inr} with Razorpay (UPI / Card)
+                    Pay ₹{holdData.booking.total_inr} Now (UPI / Card)
                   </button>
                 )}
                 {error && <p className="text-xs text-red-600">{error}</p>}
@@ -1215,7 +1316,8 @@ export default function HomePage() {
                 <div>
                   <h4 className="text-lg font-bold text-[#0A2E5C]">Booking Confirmed!</h4>
                   <p className="text-xs text-slate-500">
-                    Booking ID: <strong>{confirmedBooking.booking_code}</strong>
+                    Booking ID: <strong>{confirmedBooking.booking_code}</strong> • Vehicle:{' '}
+                    <strong>{vehicleReg.toUpperCase()}</strong>
                   </p>
                 </div>
 
@@ -1228,17 +1330,44 @@ export default function HomePage() {
                       {confirmedBooking.verification_code}
                     </p>
                     <p className="text-[11px] text-slate-500 mt-1">
-                      Share this code with the Parking Owner on arrival
+                      Confirmation email with full booking details sent to you &amp; the Parking Owner.
                     </p>
                   </div>
                 )}
-
-                <div className="mx-auto max-w-xs rounded-2xl border border-slate-200 bg-white p-4">
-                  <QRCodeSVG value={confirmedBooking.qr_token} size={120} className="mx-auto mb-2" />
-                  <p className="font-mono text-xs text-slate-600">{confirmedBooking.qr_token}</p>
-                </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Terms & Cancellation Policy Popup Modal */}
+      {showTermsModal && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-3 text-xs text-slate-700">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 className="text-base font-bold text-[#0A2E5C]">Terms &amp; Cancellation Policy</h3>
+              <button
+                type="button"
+                onClick={() => setShowTermsModal(false)}
+                className="font-semibold text-slate-500 hover:text-slate-900"
+              >
+                Close
+              </button>
+            </div>
+            <ul className="list-disc pl-4 space-y-1.5">
+              <li><strong>2+ hours before arrival:</strong> 100% refund.</li>
+              <li><strong>Less than 2 hours before arrival:</strong> 50% refund.</li>
+              <li><strong>After arrival window starts / No-show:</strong> No refund.</li>
+              <li><strong>Gate / Access issue:</strong> Report in My Bookings or email cityparkingindia@gmail.com for immediate support.</li>
+              <li><strong>Society Rules:</strong> Follow host society speed limits and park only in your assigned slot.</li>
+            </ul>
+            <button
+              type="button"
+              onClick={() => setShowTermsModal(false)}
+              className="w-full rounded-xl bg-[#0052A5] py-2 font-semibold text-white"
+            >
+              I Understand
+            </button>
           </div>
         </div>
       )}

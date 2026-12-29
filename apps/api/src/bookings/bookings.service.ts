@@ -72,6 +72,7 @@ export class BookingsService {
     includeEvCharging = false,
     isMonthlyPass = false,
     includeCarCleaning = false,
+    customerId?: string,
   ): Promise<PriceBreakdown> {
     const start = new Date(startAt);
     const end = new Date(endAt);
@@ -96,10 +97,11 @@ export class BookingsService {
     const { hourly_rate_inr, commission_percent, ev_charging_cost_inr, car_cleaning_cost_inr } =
       spaceRes.rows[0];
     const hours = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60)));
+    const rawBaseParking = hours * hourly_rate_inr;
+    const baseParkingInr = isMonthlyPass ? Math.round(rawBaseParking * 0.75) : rawBaseParking;
     const evAddonInr = includeEvCharging ? ev_charging_cost_inr || 40 : 0;
     const cleanAddonInr = includeCarCleaning ? car_cleaning_cost_inr || 150 : 0;
-    const baseCharge = hours * hourly_rate_inr + evAddonInr + cleanAddonInr;
-    const parkingChargeInr = isMonthlyPass ? Math.round(baseCharge * 0.75) : baseCharge;
+    const parkingChargeInr = baseParkingInr + evAddonInr + cleanAddonInr;
     const platformFeeInr = Math.round((parkingChargeInr * commission_percent) / 100);
     const gstInr = Math.round(platformFeeInr * 0.18);
 
@@ -121,14 +123,31 @@ export class BookingsService {
       }
     }
 
-    const totalInr = Math.max(1, parkingChargeInr + gstInr - discountInr);
+    let coinsAppliedInr = 0;
+    if (customerId) {
+      const uRes = await this.db.query<{ coins: number }>(
+        `SELECT coins FROM users WHERE id = $1`,
+        [customerId],
+      );
+      const userCoins = uRes.rows[0]?.coins || 0;
+      const preCoinTotal = Math.max(1, parkingChargeInr + gstInr - discountInr);
+      coinsAppliedInr = Math.min(10, userCoins, Math.max(0, preCoinTotal - 1));
+    }
+
+    const totalInr = Math.max(1, parkingChargeInr + gstInr - discountInr - coinsAppliedInr);
     const ownerShareInr = parkingChargeInr - platformFeeInr;
 
     return {
+      hours,
+      hourlyRateInr: hourly_rate_inr,
+      baseParkingInr,
+      evAddonInr,
+      cleanAddonInr,
       parkingChargeInr,
       platformFeeInr,
       gstInr,
       discountInr,
+      coinsAppliedInr,
       totalInr,
       ownerShareInr,
       commissionPercent: commission_percent,
@@ -202,7 +221,7 @@ export class BookingsService {
     }
 
     const lockKey = `hold:${dto.spaceId}:${start.getTime()}:${end.getTime()}`;
-    const acquired = await this.redis.acquireHoldLock(lockKey, customerId, 420);
+    const acquired = await this.redis.acquireHoldLock(lockKey, customerId, 300);
     if (!acquired) {
       throw new ConflictException('Another driver is currently checking out this slot');
     }
@@ -215,6 +234,7 @@ export class BookingsService {
       Boolean(dto.includeEvCharging),
       Boolean(dto.isMonthlyPass),
       Boolean(dto.includeCarCleaning),
+      customerId,
     );
     const bookingCode = `PS-BKG-${Math.floor(100000 + Math.random() * 900000)}`;
 
@@ -226,9 +246,9 @@ export class BookingsService {
             booking_code, customer_id, space_id, vehicle_registration, vehicle_type,
             start_at, end_at, status, parking_charge_inr, platform_fee_inr, gst_inr,
             total_inr, owner_share_inr, include_ev_charging, include_car_cleaning,
-            idempotency_key, hold_expires_at
+            coins_used, idempotency_key, hold_expires_at
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, 'HOLD', $8, $9, $10, $11, $12, $13, $14, $15, NOW() + INTERVAL '7 minutes')
+          VALUES ($1, $2, $3, $4, $5, $6, $7, 'HOLD', $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW() + INTERVAL '5 minutes')
           RETURNING *
           `,
           [
@@ -246,6 +266,7 @@ export class BookingsService {
             pricing.ownerShareInr,
             Boolean(dto.includeEvCharging),
             Boolean(dto.includeCarCleaning),
+            pricing.coinsAppliedInr || 0,
             idempotencyKey,
           ],
         );
@@ -509,6 +530,9 @@ export class BookingsService {
         space_id: string;
         qr_token: string;
         verification_code: string;
+        vehicle_registration: string;
+        total_inr: number;
+        coins_used: number;
         start_at: string;
         end_at: string;
       }>(
@@ -517,23 +541,32 @@ export class BookingsService {
         [bookingId, qrToken, verificationCode],
       );
       const b = bRes.rows[0];
+      if (b.coins_used > 0) {
+        await client.query(
+          `UPDATE users SET coins = GREATEST(0, coins - $2) WHERE id = $1`,
+          [b.customer_id, b.coins_used],
+        );
+      }
       await client.query(
         `INSERT INTO notifications (user_id, title, body) VALUES ($1, $2, $3)`,
         [
           b.customer_id,
           `Booking ${b.booking_code} Confirmed`,
-          `Entry Code: ${verificationCode}. Share this 6-digit code at arrival.`,
+          `Vehicle: ${b.vehicle_registration}. Entry Code: ${verificationCode}.`,
         ],
       );
       const ownerRes = await client.query<{
         owner_id: string;
+        owner_email: string | null;
+        owner_name: string;
         title: string;
         slot_reference: string;
         society_name: string;
       }>(
-        `SELECT ps.owner_id, ps.title, ps.slot_reference, p.society_name
+        `SELECT ps.owner_id, u.email AS owner_email, u.name AS owner_name, ps.title, ps.slot_reference, p.society_name
          FROM parking_spaces ps
          JOIN properties p ON p.id = ps.property_id
+         JOIN users u ON u.id = ps.owner_id
          WHERE ps.id = $1`,
         [b.space_id],
       );
@@ -543,7 +576,7 @@ export class BookingsService {
           [
             ownerRes.rows[0].owner_id,
             `New Reservation ${b.booking_code}`,
-            `Your space "${ownerRes.rows[0].title}" has a confirmed booking.`,
+            `Your space "${ownerRes.rows[0].title}" has a confirmed booking (${b.vehicle_registration}).`,
           ],
         );
       }
@@ -577,8 +610,9 @@ export class BookingsService {
           );
         }
       }
+      const spaceInfo = ownerRes.rows[0];
+      const windowStr = `${new Date(b.start_at).toLocaleString('en-IN')} → ${new Date(b.end_at).toLocaleString('en-IN')}`;
       if (process.env.RESEND_API_KEY && cust?.email) {
-        const spaceInfo = ownerRes.rows[0];
         fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
@@ -587,22 +621,57 @@ export class BookingsService {
           },
           body: JSON.stringify({
             from: process.env.RESEND_FROM_EMAIL || 'City Parking India <onboarding@resend.dev>',
-            to: [custRes.rows[0].email],
-            subject: `City Parking India Entry Code: ${verificationCode} (${b.booking_code})`,
+            to: [cust.email],
+            subject: `Booking Confirmed: ${b.booking_code} | Entry Code: ${verificationCode}`,
             html: `
-              <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;">
+              <div style="font-family:sans-serif;max-width:540px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;">
                 <h2 style="color:#0A2E5C;margin-top:0;">Booking Confirmed — ${b.booking_code}</h2>
-                <p>Hi ${custRes.rows[0].name},</p>
-                <p>Your parking bay at <strong>${spaceInfo?.society_name || ''}</strong> (${spaceInfo?.title || ''}, Slot <strong>${spaceInfo?.slot_reference || ''}</strong>) is confirmed.</p>
-                <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:16px;border-radius:10px;text-align:center;margin:16px 0;">
-                  <div style="font-size:12px;color:#166534;font-weight:700;text-transform:uppercase;">Unique 6-Digit Entry Code</div>
-                  <div style="font-size:28px;font-weight:800;letter-spacing:6px;color:#0A2E5C;margin-top:4px;">${verificationCode}</div>
+                <p>Hi ${cust.name},</p>
+                <p>Your parking reservation is confirmed with the details below:</p>
+                <table style="width:100%;font-size:13px;border-collapse:collapse;margin:12px 0;">
+                  <tr><td style="padding:6px 0;color:#64748b;">Booking Code</td><td style="font-weight:700;">${b.booking_code}</td></tr>
+                  <tr><td style="padding:6px 0;color:#64748b;">Location</td><td><strong>${spaceInfo?.society_name || ''}</strong> — ${spaceInfo?.title || ''} (Slot <strong>${spaceInfo?.slot_reference || ''}</strong>)</td></tr>
+                  <tr><td style="padding:6px 0;color:#64748b;">Vehicle No.</td><td style="font-weight:700;">${b.vehicle_registration}</td></tr>
+                  <tr><td style="padding:6px 0;color:#64748b;">Date &amp; Time</td><td>${windowStr}</td></tr>
+                  <tr><td style="padding:6px 0;color:#64748b;">Total Paid</td><td style="font-weight:700;">₹${b.total_inr}</td></tr>
+                </table>
+                <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:14px;border-radius:10px;text-align:center;margin:14px 0;">
+                  <div style="font-size:11px;color:#166534;font-weight:700;text-transform:uppercase;">Verification / Entry Code</div>
+                  <div style="font-size:26px;font-weight:800;letter-spacing:5px;color:#0A2E5C;margin-top:4px;">${verificationCode}</div>
                 </div>
-                <p style="font-size:13px;color:#475569;">Show your QR pass or share this 6-digit code with the parking owner when you arrive to start your parking session.</p>
+                <p style="font-size:12px;color:#475569;">Please share your vehicle number and this booking code at arrival. Need help? Email cityparkingindia@gmail.com.</p>
               </div>
             `,
           }),
-        }).catch((err) => this.logger.warn(`Failed to send Entry Code email: ${err}`));
+        }).catch((err) => this.logger.warn(`Failed to send driver confirmation email: ${err}`));
+      }
+      if (process.env.RESEND_API_KEY && spaceInfo?.owner_email) {
+        fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: process.env.RESEND_FROM_EMAIL || 'City Parking India <onboarding@resend.dev>',
+            to: [spaceInfo.owner_email],
+            subject: `New Parking Booking ${b.booking_code} — ${b.vehicle_registration}`,
+            html: `
+              <div style="font-family:sans-serif;max-width:540px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;">
+                <h2 style="color:#0A2E5C;margin-top:0;">New Confirmed Booking — ${b.booking_code}</h2>
+                <p>Hi ${spaceInfo.owner_name},</p>
+                <p>A driver has booked your parking slot <strong>${spaceInfo.title} (Slot ${spaceInfo.slot_reference})</strong>.</p>
+                <ul style="font-size:13px;color:#334155;">
+                  <li><strong>Driver:</strong> ${cust?.name || 'Customer'}</li>
+                  <li><strong>Vehicle Number:</strong> ${b.vehicle_registration}</li>
+                  <li><strong>Schedule:</strong> ${windowStr}</li>
+                  <li><strong>Entry Code:</strong> ${verificationCode}</li>
+                </ul>
+                <p style="font-size:12px;color:#475569;">You can verify the driver using their vehicle number (${b.vehicle_registration}) or booking code.</p>
+              </div>
+            `,
+          }),
+        }).catch((err) => this.logger.warn(`Failed to send owner confirmation email: ${err}`));
       }
       this.logger.log(`Booking ${b.booking_code} CONFIRMED via Razorpay ${paymentId}`);
       return b;

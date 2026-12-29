@@ -40,10 +40,16 @@ export type BookingStatus =
 export type PaymentStatus = 'PENDING' | 'CAPTURED' | 'FAILED' | 'REFUNDED';
 
 export interface PriceBreakdown {
+  hours?: number;
+  hourlyRateInr?: number;
+  baseParkingInr?: number;
+  evAddonInr?: number;
+  cleanAddonInr?: number;
   parkingChargeInr: number;
   platformFeeInr: number;
   gstInr: number;
   discountInr?: number;
+  coinsAppliedInr?: number;
   totalInr: number;
   ownerShareInr: number;
   commissionPercent: number;

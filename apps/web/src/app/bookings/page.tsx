@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
 import { MapPin, Calendar, Car, Trash2, Plus, Coins, Copy, MessageSquare } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { apiFetch, AuthUser, getStoredToken, saveAuth } from '@/lib/api';
@@ -457,11 +456,6 @@ export default function BookingsPage() {
                           <span className="font-mono text-lg font-extrabold tracking-widest text-[#0052A5]">
                             {b.verification_code}
                           </span>
-                        </div>
-                      )}
-                      {b.qr_token && b.status === 'CONFIRMED' && (
-                        <div className="rounded-xl border border-slate-200 bg-white p-2 text-center">
-                          <QRCodeSVG value={b.qr_token} size={72} className="mx-auto" />
                         </div>
                       )}
                       <div className="flex flex-wrap justify-end gap-1.5">

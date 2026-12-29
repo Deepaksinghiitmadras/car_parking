@@ -25,6 +25,7 @@ export class BookingsController {
     @Query('evCharging') evCharging?: string,
     @Query('monthlyPass') monthlyPass?: string,
     @Query('carCleaning') carCleaning?: string,
+    @Query('userId') userId?: string,
   ) {
     return this.bookingsService.quote(
       spaceId,
@@ -34,6 +35,7 @@ export class BookingsController {
       evCharging === 'true',
       monthlyPass === 'true',
       carCleaning === 'true',
+      userId,
     );
   }
 

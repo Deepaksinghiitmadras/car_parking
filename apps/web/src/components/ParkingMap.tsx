@@ -19,10 +19,12 @@ export interface MapSpaceItem {
 export function ParkingMap({
   spaces,
   durationHours,
+  userCoords,
   onSelectSpace,
 }: {
   spaces: MapSpaceItem[];
   durationHours: number;
+  userCoords?: { lat: number; lng: number } | null;
   onSelectSpace: (id: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -56,6 +58,19 @@ export function ParkingMap({
     if (spaces.length === 0) return;
 
     const bounds = L.latLngBounds([]);
+
+    if (userCoords) {
+      const meIcon = L.divIcon({
+        className: 'user-location-pin',
+        html: `<div style="width:16px;height:16px;border-radius:9999px;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 6px rgba(37,99,235,0.28);"></div>`,
+        iconSize: [16, 16],
+        iconAnchor: [8, 8],
+      });
+      L.marker([userCoords.lat, userCoords.lng], { icon: meIcon })
+        .bindPopup('<strong>You are here</strong>')
+        .addTo(layer);
+      bounds.extend([userCoords.lat, userCoords.lng]);
+    }
 
     spaces.forEach((space) => {
       const total = space.hourly_rate_inr * durationHours;
