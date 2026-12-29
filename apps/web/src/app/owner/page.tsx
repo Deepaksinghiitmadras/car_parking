@@ -222,7 +222,7 @@ export default function OwnerPage() {
         const img = new Image();
         img.onerror = () => reject(new Error('Invalid image file'));
         img.onload = () => {
-          const maxW = 800;
+          const maxW = 640;
           const scale = img.width > maxW ? maxW / img.width : 1;
           const canvas = document.createElement('canvas');
           canvas.width = Math.round(img.width * scale);
@@ -230,7 +230,7 @@ export default function OwnerPage() {
           const ctx = canvas.getContext('2d');
           if (!ctx) return reject(new Error('Canvas unavailable'));
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL('image/jpeg', 0.75));
+          resolve(canvas.toDataURL('image/jpeg', 0.65));
         };
         img.src = reader.result as string;
       };
@@ -427,9 +427,11 @@ export default function OwnerPage() {
     if (!/^[6-9]\d{9}$/.test(form.ownerContact.replace(/\D/g, '').slice(-10))) {
       missing.push('Valid 10-digit Owner Contact');
     }
-    if (!form.guardName.trim()) missing.push('Security Guard Name');
-    if (!/^[6-9]\d{9}$/.test(form.guardContact.replace(/\D/g, '').slice(-10))) {
-      missing.push('Valid 10-digit Guard Phone');
+    if (
+      form.guardContact.trim() &&
+      !/^[6-9]\d{9}$/.test(form.guardContact.replace(/\D/g, '').slice(-10))
+    ) {
+      missing.push('Valid 10-digit Guard Phone (or leave blank)');
     }
     if (!form.address.trim()) missing.push('Full Address');
     if (!form.locality.trim()) missing.push('Locality / Sector');
@@ -947,15 +949,13 @@ export default function OwnerPage() {
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <input
-                    required
-                    placeholder="Security Guard Name *"
+                    placeholder="Security Guard Name (optional)"
                     value={form.guardName}
                     onChange={(e) => setForm({ ...form, guardName: e.target.value })}
                     className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                   <input
-                    required
-                    placeholder="Guard Phone *"
+                    placeholder="Guard Phone (optional)"
                     value={form.guardContact}
                     onChange={(e) => setForm({ ...form, guardContact: e.target.value })}
                     className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -1266,7 +1266,12 @@ export default function OwnerPage() {
 
                 {/* Listing OTP Verification */}
                 <div className="sm:col-span-2 rounded-xl border border-sky-200 bg-sky-50/70 p-3 flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-bold text-[#0A2E5C]">Listing Verification OTP *:</span>
+                  <div>
+                    <span className="block text-xs font-bold text-[#0A2E5C]">Listing Verification OTP *:</span>
+                    <span className="block text-[11px] text-slate-600">
+                      OTP will be sent to <strong>{user?.email || user?.mobile}</strong>
+                    </span>
+                  </div>
                   <button
                     type="button"
                     onClick={handleSendListingOtp}
@@ -1497,7 +1502,9 @@ export default function OwnerPage() {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-bold text-[#0A2E5C]">{managingSpace.title}</h3>
-                <p className="text-xs text-slate-500">Custom Availability, Block-Outs &amp; Photos</p>
+                <p className="text-xs text-slate-500">
+                  Add custom open dates, block out personal dates, or upload extra bay photos
+                </p>
               </div>
               <button onClick={() => setManagingSpace(null)} className="text-xs text-slate-500">
                 Close

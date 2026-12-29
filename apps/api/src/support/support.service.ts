@@ -129,4 +129,19 @@ export class SupportService {
     );
     return res.rows[0];
   }
+
+  async closeMyTicket(userId: string, ticketId: string) {
+    const res = await this.db.query(
+      `UPDATE support_tickets SET status = 'RESOLVED', resolution = COALESCE(resolution, 'Closed by User'), updated_at = NOW()
+       WHERE id = $1 AND user_id = $2 RETURNING *`,
+      [ticketId, userId],
+    );
+    if (res.rows.length === 0) throw new NotFoundException('Ticket not found');
+    await this.db.query(
+      `INSERT INTO support_messages (ticket_id, sender_id, sender_role, message)
+       VALUES ($1, $2, 'USER', '[CLOSED BY USER]')`,
+      [ticketId, userId],
+    );
+    return res.rows[0];
+  }
 }

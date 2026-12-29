@@ -41,6 +41,11 @@ export class SupportController {
     return this.supportService.addMessage(req.user.sub, req.user.role, id, body.message);
   }
 
+  @Patch(':id/close')
+  closeMyTicket(@Req() req: { user: { sub: string } }, @Param('id') id: string) {
+    return this.supportService.closeMyTicket(req.user.sub, id);
+  }
+
   @UseGuards(RolesGuard)
   @Roles('ADMIN')
   @Patch(':id/resolve')

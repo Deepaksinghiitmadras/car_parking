@@ -2,12 +2,14 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 import { ShieldCheck, Building2, UserCircle, LogIn, LogOut, Bell, CheckCircle2 } from 'lucide-react';
 import { apiFetch, AuthUser, clearAuth, getStoredUser, saveAuth } from '@/lib/api';
 
 export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null) => void }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const isAdminPage = pathname?.startsWith('/admin');
   const [user, setUser] = useState<AuthUser | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -206,6 +208,7 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
     setShowLogoutConfirm(false);
     setThankYouBanner(true);
     setTimeout(() => setThankYouBanner(false), 5000);
+    router.push('/');
   }
 
   return (
@@ -313,7 +316,7 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
                   Logout
                 </button>
               </div>
-            ) : (
+            ) : isAdminPage ? null : (
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => {

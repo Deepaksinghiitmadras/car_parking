@@ -209,6 +209,13 @@ export default function BookingsPage() {
     setThreadMessages(msgs);
   }
 
+  async function handleCloseTicket(id: string) {
+    await apiFetch(`/support/${id}/close`, { method: 'PATCH' });
+    setInfoMessage('Support ticket closed.');
+    setActiveTicket(null);
+    loadBookings();
+  }
+
   async function sendReply(e: React.FormEvent) {
     e.preventDefault();
     if (!activeTicket || !replyText.trim()) return;
@@ -530,12 +537,22 @@ export default function BookingsPage() {
                           </p>
                         )}
                       </div>
-                      <button
-                        onClick={() => openThread(t)}
-                        className="flex items-center gap-1 rounded-lg border border-sky-200 bg-white px-2.5 py-1 font-semibold text-[#0052A5] hover:bg-sky-50 shrink-0"
-                      >
-                        <MessageSquare className="h-3.5 w-3.5" /> Thread
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          onClick={() => openThread(t)}
+                          className="flex items-center gap-1 rounded-lg border border-sky-200 bg-white px-2.5 py-1 font-semibold text-[#0052A5] hover:bg-sky-50"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" /> Thread
+                        </button>
+                        {t.status !== 'RESOLVED' && (
+                          <button
+                            onClick={() => handleCloseTicket(t.id)}
+                            className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700 hover:bg-emerald-100"
+                          >
+                            Close Ticket
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -575,21 +592,30 @@ export default function BookingsPage() {
               ))}
             </div>
             {activeTicket.status !== 'RESOLVED' && (
-              <form onSubmit={sendReply} className="flex gap-2">
-                <input
-                  required
-                  value={replyText}
-                  onChange={(e) => setReplyText(e.target.value)}
-                  placeholder="Write a reply..."
-                  className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                />
+              <div className="space-y-2">
+                <form onSubmit={sendReply} className="flex gap-2">
+                  <input
+                    required
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder="Write a reply..."
+                    className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-[#0052A5] px-3 py-1.5 text-xs font-semibold text-white"
+                  >
+                    Send
+                  </button>
+                </form>
                 <button
-                  type="submit"
-                  className="rounded-lg bg-[#0052A5] px-3 py-1.5 text-xs font-semibold text-white"
+                  type="button"
+                  onClick={() => handleCloseTicket(activeTicket.id)}
+                  className="w-full rounded-lg border border-emerald-200 bg-emerald-50 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
                 >
-                  Send
+                  Issue Resolved — Close Ticket
                 </button>
-              </form>
+              </div>
             )}
           </div>
         </div>

@@ -74,8 +74,8 @@ export function Footer() {
           <div className="font-bold text-[#0A2E5C] uppercase tracking-wider text-[11px]">Support &amp; Social</div>
           <ul className="mt-2.5 space-y-2">
             <li>
-              <a href="mailto:support@cityparking.in" className="inline-flex items-center gap-1.5 hover:text-[#0052A5]">
-                <Mail className="h-3.5 w-3.5" /> support@cityparking.in
+              <a href="mailto:cityparkingindia@gmail.com" className="inline-flex items-center gap-1.5 hover:text-[#0052A5]">
+                <Mail className="h-3.5 w-3.5" /> cityparkingindia@gmail.com
               </a>
             </li>
             <li className="inline-flex items-center gap-1.5">
