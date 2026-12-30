@@ -15,6 +15,11 @@ import {
   Megaphone,
   FileText,
   ExternalLink,
+  Eye,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  Sparkles,
 } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { apiFetch, AuthUser, saveAuth } from '@/lib/api';
@@ -74,6 +79,28 @@ interface AdminBooking {
   razorpay_order_id: string | null;
   razorpay_payment_id: string | null;
   payment_status: string | null;
+  include_car_cleaning?: boolean;
+  include_ev_charging?: boolean;
+  coins_used?: number;
+  start_at?: string;
+  end_at?: string;
+  created_at?: string;
+}
+
+interface AdminPayoutRequest {
+  id: string;
+  owner_id: string;
+  owner_name: string;
+  owner_mobile: string;
+  owner_email: string | null;
+  aadhaar_name: string | null;
+  identity_status: string | null;
+  payout_profile_reference: string | null;
+  owner_address: string | null;
+  amount_inr: number;
+  status: string;
+  note: string | null;
+  created_at: string;
 }
 
 interface AuditLog {
@@ -148,10 +175,28 @@ export default function AdminPage() {
   const [spaces, setSpaces] = useState<AdminSpace[]>([]);
   const [bookings, setBookings] = useState<AdminBooking[]>([]);
   const [payouts, setPayouts] = useState<AdminPayoutRow[]>([]);
+  const [payoutRequests, setPayoutRequests] = useState<AdminPayoutRequest[]>([]);
   const [promos, setPromos] = useState<AdminPromo[]>([]);
   const [newPromo, setNewPromo] = useState({ code: '', discountPercent: 20, maxDiscountInr: 50, maxUses: '' });
   const [tickets, setTickets] = useState<AdminTicket[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+
+  // Per-tab search & filters
+  const [bookingSearch, setBookingSearch] = useState('');
+  const [bookingStatusFilter, setBookingStatusFilter] = useState('ALL');
+  const [bookingCarWashOnly, setBookingCarWashOnly] = useState(false);
+  const [payoutSearch, setPayoutSearch] = useState('');
+  const [payoutKycFilter, setPayoutKycFilter] = useState('ALL');
+  const [promoSearch, setPromoSearch] = useState('');
+  const [supportSearch, setSupportSearch] = useState('');
+  const [supportStatusFilter, setSupportStatusFilter] = useState('ALL');
+  const [auditSearch, setAuditSearch] = useState('');
+
+  // Modals
+  const [fullDetailSpace, setFullDetailSpace] = useState<AdminSpace | null>(null);
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
+  const [zoomLevel, setZoomLevel] = useState(1);
+  const [detailBooking, setDetailBooking] = useState<AdminBooking | null>(null);
 
   // Offer Banner
   const [offerBanner, setOfferBanner] = useState('');
@@ -213,11 +258,12 @@ export default function AdminPage() {
 
   async function loadAdmin() {
     try {
-      const [st, sp, bk, py, pr, tx, al, ob] = await Promise.all([
+      const [st, sp, bk, py, prReq, pr, tx, al, ob] = await Promise.all([
         apiFetch<AdminStats>('/admin/stats'),
         apiFetch<AdminSpace[]>('/admin/spaces'),
         apiFetch<AdminBooking[]>('/admin/bookings'),
         apiFetch<AdminPayoutRow[]>('/admin/payouts'),
+        apiFetch<AdminPayoutRequest[]>('/admin/payout-requests').catch(() => []),
         apiFetch<AdminPromo[]>('/admin/promos'),
         apiFetch<AdminTicket[]>('/support/admin'),
         apiFetch<AuditLog[]>('/admin/audit-logs'),
@@ -227,6 +273,7 @@ export default function AdminPage() {
       setSpaces(sp);
       setBookings(bk);
       setPayouts(py);
+      setPayoutRequests(prReq);
       setPromos(pr);
       setTickets(tx);
       setAuditLogs(al);
@@ -317,6 +364,15 @@ export default function AdminPage() {
       body: JSON.stringify({ identityStatus }),
     });
     setMessage(`Owner KYC marked ${identityStatus}`);
+    loadAdmin();
+  }
+
+  async function handleProcessPayoutRequest(requestId: string, status: 'PAID' | 'REJECTED') {
+    await apiFetch(`/admin/payout-requests/${requestId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+    setMessage(`Payout request marked ${status}`);
     loadAdmin();
   }
 
@@ -733,13 +789,22 @@ export default function AdminPage() {
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleViewSpaceLogs(s)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          <History className="h-3.5 w-3.5" /> View Logs
-                        </button>
+                        <div className="flex flex-col gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setFullDetailSpace(s)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-sky-50 border border-sky-200 px-3 py-1.5 text-xs font-semibold text-[#0052A5] hover:bg-sky-100"
+                          >
+                            <Eye className="h-3.5 w-3.5" /> View Full Details
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleViewSpaceLogs(s)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <History className="h-3.5 w-3.5" /> View Logs
+                          </button>
+                        </div>
                       </div>
 
                       {/* Review Controls */}
@@ -815,8 +880,37 @@ export default function AdminPage() {
             )}
 
             {tab === 'BOOKINGS' && (
-              <div className="mt-4">
-                <div className="mb-3 flex justify-end">
+              <div className="mt-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      value={bookingSearch}
+                      onChange={(e) => setBookingSearch(e.target.value)}
+                      placeholder="Search code, driver, mobile, plate..."
+                      className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs w-56"
+                    />
+                    <select
+                      value={bookingStatusFilter}
+                      onChange={(e) => setBookingStatusFilter(e.target.value)}
+                      className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs"
+                    >
+                      <option value="ALL">All Statuses</option>
+                      <option value="CONFIRMED">Confirmed</option>
+                      <option value="CHECKED_IN">Checked In</option>
+                      <option value="COMPLETED">Completed</option>
+                      <option value="HOLD">Hold</option>
+                      <option value="EXPIRED">Expired</option>
+                      <option value="CANCELLED">Cancelled</option>
+                    </select>
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer px-2">
+                      <input
+                        type="checkbox"
+                        checked={bookingCarWashOnly}
+                        onChange={(e) => setBookingCarWashOnly(e.target.checked)}
+                      />
+                      Car Wash Requested Only
+                    </label>
+                  </div>
                   <button
                     onClick={handleExportBookingsCsv}
                     className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
@@ -824,54 +918,92 @@ export default function AdminPage() {
                     Export Bookings CSV
                   </button>
                 </div>
-                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
                   <table className="w-full text-left text-sm">
                     <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
                       <tr>
                         <th className="px-4 py-3">Booking</th>
                         <th className="px-4 py-3">Customer / Vehicle</th>
-                        <th className="px-4 py-3">Entry Code</th>
+                        <th className="px-4 py-3">Add-ons / Code</th>
                         <th className="px-4 py-3">Breakdown</th>
                         <th className="px-4 py-3">Payment</th>
                         <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Details</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {bookings.map((b) => (
-                        <tr key={b.id}>
-                          <td className="px-4 py-3">
-                            <div className="font-semibold text-slate-900">{b.booking_code}</div>
-                            <div className="text-xs text-slate-500">{b.space_title}</div>
-                          </td>
-                          <td className="px-4 py-3 text-xs">
-                            <div className="font-medium text-slate-800">{b.customer_name}</div>
-                            <div className="text-slate-500">{b.customer_mobile}</div>
-                            {b.vehicle_registration && (
-                              <div className="font-semibold text-slate-700">{b.vehicle_registration}</div>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 font-mono text-xs font-bold text-[#0052A5]">
-                            {b.verification_code || '—'}
-                          </td>
-                          <td className="px-4 py-3 text-xs">
-                            <div>Total: ₹{b.total_inr}</div>
-                            <div className="text-slate-500">
-                              Fee (10%): ₹{b.platform_fee_inr} · Owner: ₹{b.owner_share_inr}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-xs">
-                            <div className="font-medium">{b.payment_status || 'PENDING'}</div>
-                            {b.razorpay_payment_id && (
-                              <div className="text-slate-400">{b.razorpay_payment_id}</div>
-                            )}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-                              {b.status}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
+                      {bookings
+                        .filter((b) =>
+                          bookingStatusFilter === 'ALL' ? true : b.status === bookingStatusFilter,
+                        )
+                        .filter((b) => (bookingCarWashOnly ? Boolean(b.include_car_cleaning) : true))
+                        .filter((b) => {
+                          if (!bookingSearch.trim()) return true;
+                          const q = bookingSearch.trim().toLowerCase();
+                          return (
+                            b.booking_code.toLowerCase().includes(q) ||
+                            b.customer_name.toLowerCase().includes(q) ||
+                            b.customer_mobile.toLowerCase().includes(q) ||
+                            (b.vehicle_registration || '').toLowerCase().includes(q) ||
+                            b.space_title.toLowerCase().includes(q)
+                          );
+                        })
+                        .map((b) => (
+                          <tr key={b.id}>
+                            <td className="px-4 py-3">
+                              <div className="font-semibold text-slate-900">{b.booking_code}</div>
+                              <div className="text-xs text-slate-500">{b.space_title}</div>
+                            </td>
+                            <td className="px-4 py-3 text-xs">
+                              <div className="font-medium text-slate-800">{b.customer_name}</div>
+                              <div className="text-slate-500">{b.customer_mobile}</div>
+                              {b.vehicle_registration && (
+                                <div className="font-semibold text-slate-700">{b.vehicle_registration}</div>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-xs space-y-1">
+                              <div className="font-mono font-bold text-[#0052A5]">
+                                {b.verification_code || '—'}
+                              </div>
+                              {b.include_car_cleaning && (
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                  <Sparkles className="h-2.5 w-2.5" /> Car Wash
+                                </span>
+                              )}
+                              {b.include_ev_charging && (
+                                <span className="ml-1 inline-flex rounded-full bg-sky-50 border border-sky-200 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                                  ⚡ EV
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-xs">
+                              <div>Total: ₹{b.total_inr}</div>
+                              <div className="text-slate-500">
+                                Fee (10%): ₹{b.platform_fee_inr} · Owner: ₹{b.owner_share_inr}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-xs">
+                              <div className="font-medium">{b.payment_status || 'PENDING'}</div>
+                              {b.razorpay_payment_id && (
+                                <div className="text-slate-400">{b.razorpay_payment_id}</div>
+                              )}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                                {b.status}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3">
+                              <button
+                                type="button"
+                                onClick={() => setDetailBooking(b)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-[#0052A5]"
+                              >
+                                <Eye className="h-3 w-3" /> View
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
                     </tbody>
                   </table>
                 </div>
@@ -879,64 +1011,168 @@ export default function AdminPage() {
             )}
 
             {tab === 'PAYOUTS' && (
-              <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
-                    <tr>
-                      <th className="px-4 py-3">Listing</th>
-                      <th className="px-4 py-3">Owner & KYC</th>
-                      <th className="px-4 py-3">Gross</th>
-                      <th className="px-4 py-3">10% Fee</th>
-                      <th className="px-4 py-3">Owner Share</th>
-                      <th className="px-4 py-3">Paid</th>
-                      <th className="px-4 py-3">Pending</th>
-                      <th className="px-4 py-3">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {payouts.map((p) => (
-                      <tr key={p.space_id}>
-                        <td className="px-4 py-3">
-                          <div className="font-semibold text-[#0A2E5C]">{p.space_title}</div>
-                          <div className="text-xs text-slate-500">{p.listing_code}</div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-slate-900">{p.owner_name}</div>
-                          <div className="text-xs text-slate-500">
-                            {p.owner_mobile} · KYC: {p.identity_status || 'PENDING'}
-                          </div>
-                          {p.payout_profile_reference && (
-                            <div className="text-xs text-slate-400">{p.payout_profile_reference}</div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-xs">₹{p.gross_inr}</td>
-                        <td className="px-4 py-3 text-xs text-slate-500">₹{p.fees_inr}</td>
-                        <td className="px-4 py-3 text-xs font-semibold text-emerald-700">₹{p.earned_inr}</td>
-                        <td className="px-4 py-3 text-xs">₹{p.paid_inr}</td>
-                        <td className="px-4 py-3 text-xs font-bold text-blue-700">₹{p.pending_inr}</td>
-                        <td className="px-4 py-3">
-                          <div className="flex flex-wrap gap-1.5">
-                            {p.identity_status !== 'VERIFIED' && (
-                              <button
-                                onClick={() => handleVerifyOwnerKyc(p.owner_id, 'VERIFIED')}
-                                className="rounded-lg border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
-                              >
-                                Verify KYC
-                              </button>
-                            )}
-                            <button
-                              disabled={p.pending_inr <= 0}
-                              onClick={() => handleSettlePayout(p.owner_id, p.space_id, p.pending_inr)}
-                              className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
-                            >
-                              Settle ₹{p.pending_inr}
-                            </button>
-                          </div>
-                        </td>
+              <div className="mt-4 space-y-5">
+                {/* Owner Payout Requests Queue */}
+                <div className="rounded-2xl border border-amber-200 bg-white overflow-hidden">
+                  <div className="bg-amber-50 px-4 py-3 border-b border-amber-200 flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-amber-900">
+                      Owner Payout Requests ({payoutRequests.length})
+                    </h3>
+                    <span className="text-xs text-amber-800">Full Bank/UPI &amp; KYC details shown below</span>
+                  </div>
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 uppercase text-slate-500 border-b border-slate-200">
+                      <tr>
+                        <th className="px-4 py-2.5">Owner &amp; KYC</th>
+                        <th className="px-4 py-2.5">Full Bank / UPI Details</th>
+                        <th className="px-4 py-2.5">Amount</th>
+                        <th className="px-4 py-2.5">Status</th>
+                        <th className="px-4 py-2.5">Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {payoutRequests.map((pr) => (
+                        <tr key={pr.id}>
+                          <td className="px-4 py-3">
+                            <div className="font-bold text-[#0A2E5C]">{pr.owner_name}</div>
+                            <div className="text-slate-500">{pr.owner_mobile} {pr.owner_email ? `· ${pr.owner_email}` : ''}</div>
+                            <div className="text-slate-500">Aadhaar Name: {pr.aadhaar_name || '—'} · KYC: <strong>{pr.identity_status || 'PENDING'}</strong></div>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-[11px] text-slate-700">
+                            {pr.payout_profile_reference || 'No bank/UPI saved'}
+                            {pr.owner_address && <div className="font-sans text-slate-400 mt-0.5">{pr.owner_address}</div>}
+                          </td>
+                          <td className="px-4 py-3 font-bold text-[#0052A5] text-sm">₹{pr.amount_inr}</td>
+                          <td className="px-4 py-3 font-semibold">{pr.status}</td>
+                          <td className="px-4 py-3">
+                            {pr.status === 'PENDING' ? (
+                              <div className="flex gap-1.5">
+                                <button
+                                  onClick={() => handleProcessPayoutRequest(pr.id, 'PAID')}
+                                  className="rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-700"
+                                >
+                                  Mark Paid
+                                </button>
+                                <button
+                                  onClick={() => handleProcessPayoutRequest(pr.id, 'REJECTED')}
+                                  className="rounded-lg border border-red-200 px-2.5 py-1 font-semibold text-red-600 hover:bg-red-50"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">Processed</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {payoutRequests.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-5 text-center text-slate-400">
+                            No payout requests submitted yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Per-Listing Payout Filters */}
+                <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-3">
+                  <input
+                    value={payoutSearch}
+                    onChange={(e) => setPayoutSearch(e.target.value)}
+                    placeholder="Search listing, owner, mobile..."
+                    className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs w-60"
+                  />
+                  <select
+                    value={payoutKycFilter}
+                    onChange={(e) => setPayoutKycFilter(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs"
+                  >
+                    <option value="ALL">All KYC Statuses</option>
+                    <option value="VERIFIED">Verified</option>
+                    <option value="SUBMITTED">Submitted</option>
+                    <option value="PENDING">Pending</option>
+                    <option value="REJECTED">Rejected</option>
+                  </select>
+                </div>
+
+                <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">Listing</th>
+                        <th className="px-4 py-3">Owner, KYC &amp; Bank/UPI</th>
+                        <th className="px-4 py-3">Gross</th>
+                        <th className="px-4 py-3">10% Fee</th>
+                        <th className="px-4 py-3">Owner Share</th>
+                        <th className="px-4 py-3">Paid</th>
+                        <th className="px-4 py-3">Pending</th>
+                        <th className="px-4 py-3">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {payouts
+                        .filter((p) =>
+                          payoutKycFilter === 'ALL'
+                            ? true
+                            : (p.identity_status || 'PENDING') === payoutKycFilter,
+                        )
+                        .filter((p) => {
+                          if (!payoutSearch.trim()) return true;
+                          const q = payoutSearch.trim().toLowerCase();
+                          return (
+                            p.listing_code.toLowerCase().includes(q) ||
+                            p.space_title.toLowerCase().includes(q) ||
+                            p.owner_name.toLowerCase().includes(q) ||
+                            p.owner_mobile.toLowerCase().includes(q)
+                          );
+                        })
+                        .map((p) => (
+                          <tr key={p.space_id}>
+                            <td className="px-4 py-3">
+                              <div className="font-semibold text-[#0A2E5C]">{p.space_title}</div>
+                              <div className="text-xs text-slate-500">{p.listing_code}</div>
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="font-medium text-slate-900">{p.owner_name}</div>
+                              <div className="text-xs text-slate-500">
+                                {p.owner_mobile} · KYC: {p.identity_status || 'PENDING'}
+                              </div>
+                              {p.payout_profile_reference && (
+                                <div className="text-xs font-mono text-slate-500">{p.payout_profile_reference}</div>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-xs">₹{p.gross_inr}</td>
+                            <td className="px-4 py-3 text-xs text-slate-500">₹{p.fees_inr}</td>
+                            <td className="px-4 py-3 text-xs font-semibold text-emerald-700">₹{p.earned_inr}</td>
+                            <td className="px-4 py-3 text-xs">₹{p.paid_inr}</td>
+                            <td className="px-4 py-3 text-xs font-bold text-blue-700">₹{p.pending_inr}</td>
+                            <td className="px-4 py-3">
+                              <div className="flex flex-wrap gap-1.5">
+                                {p.identity_status !== 'VERIFIED' && (
+                                  <button
+                                    onClick={() => handleVerifyOwnerKyc(p.owner_id, 'VERIFIED')}
+                                    className="rounded-lg border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                                  >
+                                    Verify KYC
+                                  </button>
+                                )}
+                                <button
+                                  disabled={p.pending_inr <= 0}
+                                  onClick={() => handleSettlePayout(p.owner_id, p.space_id, p.pending_inr)}
+                                  className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+                                >
+                                  Settle ₹{p.pending_inr}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 
@@ -997,6 +1233,15 @@ export default function AdminPage() {
                   </button>
                 </form>
 
+                <div className="flex gap-2 rounded-2xl border border-slate-200 bg-white p-3">
+                  <input
+                    value={promoSearch}
+                    onChange={(e) => setPromoSearch(e.target.value)}
+                    placeholder="Search promo code..."
+                    className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs w-56"
+                  />
+                </div>
+
                 <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
                   <table className="w-full text-left text-sm">
                     <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
@@ -1010,7 +1255,13 @@ export default function AdminPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {promos.map((pr) => (
+                      {promos
+                        .filter((pr) =>
+                          !promoSearch.trim()
+                            ? true
+                            : pr.code.toLowerCase().includes(promoSearch.trim().toLowerCase()),
+                        )
+                        .map((pr) => (
                         <tr key={pr.id}>
                           <td className="px-4 py-3 font-bold text-[#0A2E5C]">{pr.code}</td>
                           <td className="px-4 py-3">{pr.discount_percent}%</td>
@@ -1052,19 +1303,53 @@ export default function AdminPage() {
             )}
 
             {tab === 'SUPPORT' && (
-              <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
-                    <tr>
-                      <th className="px-4 py-3">User</th>
-                      <th className="px-4 py-3">Category / Booking</th>
-                      <th className="px-4 py-3">Description</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {tickets.map((t) => (
+              <div className="mt-4 space-y-3">
+                <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-3">
+                  <input
+                    value={supportSearch}
+                    onChange={(e) => setSupportSearch(e.target.value)}
+                    placeholder="Search user, mobile, email, booking..."
+                    className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs w-64"
+                  />
+                  <select
+                    value={supportStatusFilter}
+                    onChange={(e) => setSupportStatusFilter(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    <option value="OPEN">Open</option>
+                    <option value="IN_PROGRESS">In Progress</option>
+                    <option value="RESOLVED">Resolved</option>
+                  </select>
+                </div>
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">User</th>
+                        <th className="px-4 py-3">Category / Booking</th>
+                        <th className="px-4 py-3">Description</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {tickets
+                        .filter((t) =>
+                          supportStatusFilter === 'ALL' ? true : t.status === supportStatusFilter,
+                        )
+                        .filter((t) => {
+                          if (!supportSearch.trim()) return true;
+                          const q = supportSearch.trim().toLowerCase();
+                          return (
+                            t.user_name.toLowerCase().includes(q) ||
+                            t.user_mobile.toLowerCase().includes(q) ||
+                            (t.user_email || '').toLowerCase().includes(q) ||
+                            (t.booking_code || '').toLowerCase().includes(q) ||
+                            t.description.toLowerCase().includes(q)
+                          );
+                        })
+                        .map((t) => (
                       <tr key={t.id}>
                         <td className="px-4 py-3 text-xs">
                           <div className="font-medium text-slate-900">{t.user_name}</div>
@@ -1118,42 +1403,232 @@ export default function AdminPage() {
                     )}
                   </tbody>
                 </table>
+                </div>
               </div>
             )}
 
             {tab === 'AUDIT' && (
-              <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
-                    <tr>
-                      <th className="px-4 py-3">Time</th>
-                      <th className="px-4 py-3">Actor</th>
-                      <th className="px-4 py-3">Action</th>
-                      <th className="px-4 py-3">Entity</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {auditLogs.map((l) => (
-                      <tr key={l.id}>
-                        <td className="px-4 py-3 text-xs text-slate-500">
-                          {new Date(l.created_at).toLocaleString()}
-                        </td>
-                        <td className="px-4 py-3 text-xs font-medium text-slate-800">
-                          {l.actor_name || 'System'} ({l.actor_role || 'SYSTEM'})
-                        </td>
-                        <td className="px-4 py-3 font-semibold text-slate-900">{l.action}</td>
-                        <td className="px-4 py-3 text-xs text-slate-500">
-                          {l.entity_type} · {l.entity_id.slice(0, 8)}...
-                        </td>
+              <div className="mt-4 space-y-3">
+                <div className="flex gap-2 rounded-2xl border border-slate-200 bg-white p-3">
+                  <input
+                    value={auditSearch}
+                    onChange={(e) => setAuditSearch(e.target.value)}
+                    placeholder="Search actor, action, entity..."
+                    className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs w-64"
+                  />
+                </div>
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">Time</th>
+                        <th className="px-4 py-3">Actor</th>
+                        <th className="px-4 py-3">Action</th>
+                        <th className="px-4 py-3">Entity</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {auditLogs
+                        .filter((l) => {
+                          if (!auditSearch.trim()) return true;
+                          const q = auditSearch.trim().toLowerCase();
+                          return (
+                            l.action.toLowerCase().includes(q) ||
+                            (l.actor_name || '').toLowerCase().includes(q) ||
+                            l.entity_type.toLowerCase().includes(q) ||
+                            l.entity_id.toLowerCase().includes(q)
+                          );
+                        })
+                        .map((l) => (
+                          <tr key={l.id}>
+                            <td className="px-4 py-3 text-xs text-slate-500">
+                              {new Date(l.created_at).toLocaleString()}
+                            </td>
+                            <td className="px-4 py-3 text-xs font-medium text-slate-800">
+                              {l.actor_name || 'System'} ({l.actor_role || 'SYSTEM'})
+                            </td>
+                            <td className="px-4 py-3 font-semibold text-slate-900">{l.action}</td>
+                            <td className="px-4 py-3 text-xs text-slate-500">
+                              {l.entity_type} · {l.entity_id.slice(0, 8)}...
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </>
         )}
       </main>
+
+      {/* Listing Full Details & Photo Viewer Modal */}
+      {fullDetailSpace && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <span className="text-xs font-mono text-slate-500">{fullDetailSpace.listing_code}</span>
+                <h3 className="text-lg font-bold text-[#0A2E5C]">{fullDetailSpace.title}</h3>
+                <p className="text-xs text-slate-500">
+                  {fullDetailSpace.society_name} · Slot {fullDetailSpace.slot_reference}
+                  {fullDetailSpace.flat_number ? ` · Flat ${fullDetailSpace.flat_number}` : ''}
+                </p>
+              </div>
+              <button
+                onClick={() => setFullDetailSpace(null)}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-900"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-700 bg-slate-50 rounded-xl p-4 border border-slate-200">
+              <div><strong>Address:</strong> {fullDetailSpace.address}, {fullDetailSpace.locality}, {fullDetailSpace.city}, {fullDetailSpace.state} - {fullDetailSpace.pin_code}</div>
+              <div><strong>Owner:</strong> {fullDetailSpace.owner_name} ({fullDetailSpace.owner_contact || fullDetailSpace.owner_mobile})</div>
+              <div><strong>Guard:</strong> {fullDetailSpace.guard_name || '—'} ({fullDetailSpace.guard_contact || '—'})</div>
+              <div><strong>KYC:</strong> {fullDetailSpace.aadhaar_name || '—'} ({fullDetailSpace.kyc_doc_type || 'N/A'} · {fullDetailSpace.kyc_status || 'PENDING'})</div>
+              <div><strong>Rates:</strong> Current ₹{fullDetailSpace.hourly_rate_inr}/hr · Est ₹{fullDetailSpace.estimated_rate_inr ?? '—'} · Proposed ₹{fullDetailSpace.proposed_rate_inr ?? '—'}</div>
+              <div><strong>Monthly Pass:</strong> {fullDetailSpace.supports_monthly ? `Yes (₹${fullDetailSpace.monthly_rate_inr}/mo)` : 'No'}</div>
+              {fullDetailSpace.kyc_doc_url && (
+                <div>
+                  <strong>KYC Document:</strong>{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setZoomLevel(1);
+                      setZoomImageUrl(fullDetailSpace.kyc_doc_url);
+                    }}
+                    className="text-[#0052A5] underline font-semibold mr-2"
+                  >
+                    Preview Fullscreen
+                  </button>
+                  <a href={fullDetailSpace.kyc_doc_url} target="_blank" rel="noreferrer" className="text-[#0052A5] underline">
+                    New Tab
+                  </a>
+                </div>
+              )}
+              {fullDetailSpace.permission_doc_url && (
+                <div>
+                  <strong>RWA Document:</strong>{' '}
+                  <a href={fullDetailSpace.permission_doc_url} target="_blank" rel="noreferrer" className="text-[#0052A5] underline">
+                    Open Document
+                  </a>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <h4 className="text-xs font-bold uppercase text-slate-600 mb-2">
+                Submitted Photos ({fullDetailSpace.photos?.length || 0}) — Click any image to Zoom / Fullscreen
+              </h4>
+              {fullDetailSpace.photos && fullDetailSpace.photos.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {fullDetailSpace.photos.map((p) => (
+                    <div key={p.id} className="space-y-1">
+                      <img
+                        src={p.storage_url}
+                        alt={p.photo_type}
+                        onClick={() => {
+                          setZoomLevel(1);
+                          setZoomImageUrl(p.storage_url);
+                        }}
+                        className="h-32 w-full cursor-zoom-in rounded-xl border border-slate-200 object-cover hover:opacity-90"
+                      />
+                      <span className="block text-[10px] font-semibold text-center text-slate-500">
+                        {p.photo_type}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400">No photos uploaded.</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen / Zoom Image Lightbox */}
+      {zoomImageUrl && (
+        <div className="fixed inset-0 z-[70] flex flex-col bg-slate-950/90 p-4">
+          <div className="flex items-center justify-between text-white pb-3 border-b border-white/10">
+            <div className="flex items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setZoomLevel((z) => Math.max(0.5, z - 0.25))}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/20"
+              >
+                <ZoomOut className="h-4 w-4" /> Zoom Out
+              </button>
+              <span className="font-mono px-2">{Math.round(zoomLevel * 100)}%</span>
+              <button
+                type="button"
+                onClick={() => setZoomLevel((z) => Math.min(3, z + 0.25))}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/20"
+              >
+                <ZoomIn className="h-4 w-4" /> Zoom In
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomLevel(1)}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/20"
+              >
+                <Maximize2 className="h-4 w-4" /> Reset
+              </button>
+              <a
+                href={zoomImageUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#0052A5] px-3 py-1.5 hover:bg-blue-700"
+              >
+                <ExternalLink className="h-4 w-4" /> Open in New Tab
+              </a>
+            </div>
+            <button
+              type="button"
+              onClick={() => setZoomImageUrl(null)}
+              className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold hover:bg-white/20"
+            >
+              Close
+            </button>
+          </div>
+          <div className="flex-1 overflow-auto flex items-center justify-center p-4">
+            <img
+              src={zoomImageUrl}
+              alt="Full review"
+              style={{ transform: `scale(${zoomLevel})`, transformOrigin: 'center center' }}
+              className="max-h-full max-w-full rounded-lg transition-transform duration-150"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Booking Forensic Detail Modal */}
+      {detailBooking && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-2.5 text-xs text-slate-700">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 className="text-base font-bold text-[#0A2E5C]">
+                Booking {detailBooking.booking_code}
+              </h3>
+              <button onClick={() => setDetailBooking(null)} className="font-semibold text-slate-500">
+                Close
+              </button>
+            </div>
+            <p><strong>Space:</strong> {detailBooking.space_title} ({detailBooking.listing_code})</p>
+            <p><strong>Customer:</strong> {detailBooking.customer_name} ({detailBooking.customer_mobile})</p>
+            <p><strong>Vehicle:</strong> {detailBooking.vehicle_registration || '—'}</p>
+            <p><strong>Entry Code:</strong> <span className="font-mono font-bold">{detailBooking.verification_code || '—'}</span></p>
+            <p><strong>Status:</strong> {detailBooking.status} · <strong>Payment:</strong> {detailBooking.payment_status || 'PENDING'}</p>
+            {detailBooking.razorpay_order_id && <p><strong>Order ID:</strong> <code>{detailBooking.razorpay_order_id}</code></p>}
+            {detailBooking.razorpay_payment_id && <p><strong>Payment ID:</strong> <code>{detailBooking.razorpay_payment_id}</code></p>}
+            <p><strong>Add-ons:</strong> {detailBooking.include_ev_charging ? '⚡ EV Charging ' : ''}{detailBooking.include_car_cleaning ? '🧼 Car Wash ' : ''}{!detailBooking.include_ev_charging && !detailBooking.include_car_cleaning ? 'None' : ''}</p>
+            <p><strong>Financials:</strong> Total ₹{detailBooking.total_inr} · Platform Fee ₹{detailBooking.platform_fee_inr} · Owner Share ₹{detailBooking.owner_share_inr}</p>
+            {detailBooking.coins_used ? <p><strong>Wallet Coins Used:</strong> {detailBooking.coins_used}</p> : null}
+          </div>
+        </div>
+      )}
 
       {/* Per-Listing Audit Logs Modal */}
       {spaceLogsModal && (
