@@ -81,6 +81,14 @@ const BANNER_HIGHLIGHTS = [
   { icon: Sparkles, label: 'Car Wash' },
 ];
 
+const WELCOME_BANNERS = [
+  { src: '/banners/nearby-map.png', alt: 'Find Nearby Parking Spaces in Just a Few Taps' },
+  { src: '/banners/flexible-booking.png', alt: 'Book Parking Your Way — Hourly or Daily' },
+  { src: '/banners/safe-secure.png', alt: 'Safe, Secure & Hassle-Free Parking' },
+  { src: '/banners/additional-services.png', alt: 'EV Charging & Car Wash Services' },
+  { src: '/banners/verified-societies.png', alt: 'Verified Owners & Societies' },
+];
+
 export default function HomePage() {
   const [query, setQuery] = useState('');
   const [vehicleType, setVehicleType] = useState<VehicleType>('ALL');
@@ -107,6 +115,7 @@ export default function HomePage() {
   const [offerBanner, setOfferBanner] = useState('');
   const [tickerIdx, setTickerIdx] = useState(0);
   const [carouselIdx, setCarouselIdx] = useState(0);
+  const [bannerSlideIdx, setBannerSlideIdx] = useState(0);
   const [showTermsModal, setShowTermsModal] = useState(false);
   const [holdSecondsLeft, setHoldSecondsLeft] = useState(300);
   const [spaces, setSpaces] = useState<SpaceResult[]>([]);
@@ -229,10 +238,14 @@ export default function HomePage() {
     const carousel = setInterval(() => {
       setCarouselIdx((c) => (c + 1) % 2);
     }, 4500);
+    const bannerTimer = setInterval(() => {
+      setBannerSlideIdx((b) => (b + 1) % WELCOME_BANNERS.length);
+    }, 4000);
     return () => {
       window.removeEventListener('ps-auth-changed', handler);
       clearInterval(ticker);
       clearInterval(carousel);
+      clearInterval(bannerTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -455,8 +468,8 @@ export default function HomePage() {
         {!authUser ? (
           /* Welcome Page for Visitors (Light Theme) */
           <section className="space-y-6">
-            {/* Single-Line Dynamic Keyword Ticker */}
-            <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap rounded-2xl border border-sky-200 bg-white px-3 py-2 shadow-xs">
+            {/* Single-Line Centered Dynamic Keyword Ticker */}
+            <div className="flex items-center justify-center gap-2 overflow-x-auto whitespace-nowrap rounded-2xl border border-sky-200 bg-white px-3 py-2 shadow-xs">
               {BANNER_HIGHLIGHTS.map((item, idx) => {
                 const Icon = item.icon;
                 const active = idx === tickerIdx;
@@ -542,12 +555,25 @@ export default function HomePage() {
               )}
             </div>
 
-            <div className="overflow-hidden rounded-3xl border border-sky-200 bg-white shadow-sm">
+            <div className="overflow-hidden rounded-3xl border border-sky-200 bg-white shadow-sm relative">
               <img
-                src="/banner.png"
-                alt="City Parking India — Find Your Spot. Book Your Space. Earn from Your Space."
-                className="w-full max-h-[340px] object-cover"
+                src={WELCOME_BANNERS[bannerSlideIdx].src}
+                alt={WELCOME_BANNERS[bannerSlideIdx].alt}
+                className="w-full max-h-[420px] object-contain bg-white"
               />
+              <div className="flex items-center justify-center gap-2 py-3 border-t border-sky-100 bg-sky-50/40">
+                {WELCOME_BANNERS.map((b, idx) => (
+                  <button
+                    key={b.src}
+                    type="button"
+                    onClick={() => setBannerSlideIdx(idx)}
+                    className={`h-2.5 rounded-full transition-all ${
+                      bannerSlideIdx === idx ? 'w-7 bg-[#0052A5]' : 'w-2.5 bg-slate-300'
+                    }`}
+                    aria-label={b.alt}
+                  />
+                ))}
+              </div>
               <div className="p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6">
                 <div className="max-w-2xl">
                   <h1 className="text-2xl sm:text-4xl font-extrabold text-[#0A2E5C] leading-tight">

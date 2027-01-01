@@ -653,8 +653,15 @@ export default function OwnerPage() {
         </div>
 
         {!user || (user.role !== 'OWNER' && user.role !== 'ADMIN') ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-600">
-            Please sign in using <strong>Owner Sign In</strong> (top-right) to list and manage your parking spaces.
+          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+            <img
+              src="/banners/earn-income.png"
+              alt="Turn Your Unused Parking Space Into Extra Income"
+              className="w-full max-h-[360px] object-contain bg-white"
+            />
+            <div className="p-6 text-center text-slate-600 border-t border-slate-100">
+              Please sign in using <strong>Owner Sign In</strong> (top-right) to list and manage your parking spaces.
+            </div>
           </div>
         ) : (
           <div className="space-y-8">
