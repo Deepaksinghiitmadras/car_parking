@@ -546,6 +546,11 @@ export class BookingsService {
           `UPDATE users SET coins = GREATEST(0, coins - $2) WHERE id = $1`,
           [b.customer_id, b.coins_used],
         );
+        await client.query(
+          `INSERT INTO wallet_transactions (user_id, type, amount_coins, description, reference_id)
+           VALUES ($1, 'DEBIT', $2, $3, $4)`,
+          [b.customer_id, b.coins_used, `Redeemed on booking ${b.booking_code}`, b.booking_code],
+        );
       }
       await client.query(
         `INSERT INTO notifications (user_id, title, body) VALUES ($1, $2, $3)`,
@@ -599,6 +604,17 @@ export class BookingsService {
           await client.query(
             `UPDATE users SET coins = coins + 25, referral_rewarded = TRUE WHERE id = $1`,
             [b.customer_id],
+          );
+          await client.query(
+            `INSERT INTO wallet_transactions (user_id, type, amount_coins, description, reference_id)
+             VALUES ($1, 'CREDIT', 50, $2, $3), ($4, 'CREDIT', 25, $5, $3)`,
+            [
+              refAward.rows[0].id,
+              `Referral bonus: ${cust.name} completed 1st booking`,
+              b.booking_code,
+              b.customer_id,
+              'Welcome referral bonus on 1st booking',
+            ],
           );
           await client.query(
             `INSERT INTO notifications (user_id, title, body) VALUES ($1, $2, $3)`,

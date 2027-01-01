@@ -64,6 +64,12 @@ export class AuthController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Get('wallet')
+  getWallet(@Req() req: { user: { sub: string } }) {
+    return this.authService.getWallet(req.user.sub);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Put('profile')
   updateProfile(
     @Req() req: { user: { sub: string } },

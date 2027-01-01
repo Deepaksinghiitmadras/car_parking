@@ -880,7 +880,7 @@ export default function OwnerPage() {
 
                 <input
                   required
-                  placeholder="Listing Title (e.g. Covered Basement Bay B1-22)"
+                  placeholder="Listing Title (e.g. Covered Basement Spot B1-22)"
                   value={form.title}
                   onChange={(e) => setForm({ ...form, title: e.target.value })}
                   className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -1197,7 +1197,7 @@ export default function OwnerPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {(
                       [
-                        { type: 'BAY', label: '1. Parking Bay (Primary)' },
+                        { type: 'BAY', label: '1. Parking Spot (Primary)' },
                         { type: 'ENTRY', label: '2. Entry Gate / Ramp' },
                         { type: 'EXIT', label: '3. Exit Route' },
                         { type: 'SURROUNDINGS', label: '4. Surroundings (Optional)' },
@@ -1690,7 +1690,7 @@ export default function OwnerPage() {
               <div>
                 <h3 className="text-base font-bold text-[#0A2E5C]">{managingSpace.title}</h3>
                 <p className="text-xs text-slate-500">
-                  Add custom open dates, block out personal dates, or upload extra bay photos
+                  Add custom open dates, block out personal dates, or upload extra parking spot photos
                 </p>
               </div>
               <button onClick={() => setManagingSpace(null)} className="text-xs text-slate-500">
@@ -1744,7 +1744,7 @@ export default function OwnerPage() {
             </form>
 
             <form onSubmit={handleAddPhoto} className="space-y-2.5">
-              <h4 className="text-xs font-bold uppercase text-slate-600">Add Primary Bay Photo</h4>
+              <h4 className="text-xs font-bold uppercase text-slate-600">Add Primary Parking Spot Photo</h4>
               <input
                 type="file"
                 accept="image/*"

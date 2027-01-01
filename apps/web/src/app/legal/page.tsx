@@ -33,14 +33,14 @@ export default function LegalPage() {
         <section className="rounded-2xl border border-slate-200 bg-white p-6 space-y-2 text-sm text-slate-700">
           <h2 className="text-base font-bold text-slate-900">2. Society &amp; RWA Compliance</h2>
           <p>
-            Parking owners must hold valid ownership, lease, or written RWA/society permission before listing any bay. Drivers must follow society speed limits, parking bay boundaries, and security gate QR verification procedures.
+            Parking owners must hold valid ownership, lease, or written RWA/society permission before listing any parking spot. Drivers must follow society speed limits, parking spot boundaries, and security entry verification procedures.
           </p>
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-6 space-y-2 text-sm text-slate-700">
           <h2 className="text-base font-bold text-slate-900">3. Privacy &amp; Data Security</h2>
           <p>
-            Security guards only see your booking ID, assigned bay, time window, and vehicle registration number. Personal contact details and payment credentials are never shared with guards or stored in raw form.
+            Security personnel only see your booking ID, assigned parking spot, time window, and vehicle registration number. Personal contact details and payment credentials are never shared or stored in raw form.
           </p>
         </section>
       </main>

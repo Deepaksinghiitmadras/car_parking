@@ -11,6 +11,7 @@ import * as crypto from 'crypto';
 import { JwtService } from '@nestjs/jwt';
 import { DatabaseService } from '../db/database.service';
 import { RedisService } from '../redis/redis.service';
+import { EmailService } from '../email/email.service';
 import { UserRole } from '@parkingspot/shared';
 
 export interface UserRow {
@@ -32,6 +33,7 @@ export class AuthService {
     private readonly db: DatabaseService,
     private readonly redis: RedisService,
     private readonly jwtService: JwtService,
+    private readonly emailService: EmailService,
   ) {}
 
   private hashPassword(password: string): string {
@@ -172,22 +174,23 @@ export class AuthService {
       await this.redis.setValue(`otp:${targetEmail.toLowerCase()}`, otp, 300);
     }
 
-    if (provider === 'resend' && process.env.RESEND_API_KEY && targetEmail) {
-      await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: 'Parking Spot <onboarding@resend.dev>',
-          to: [targetEmail],
-          subject: 'Your Parking Spot Verification OTP',
-          html: `<p>Your Parking Spot OTP is <strong>${otp}</strong>. Valid for 5 minutes.</p>`,
-        }),
-      });
-      this.logger.log(`OTP dispatched via Resend to ${targetEmail}`);
-      return { message: 'OTP sent to email', provider: 'resend' };
+    if (provider !== 'mock' && targetEmail) {
+      const sent = await this.emailService.sendEmail(
+        targetEmail,
+        'Your City Parking India Verification OTP',
+        `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;">
+          <h2 style="color:#0A2E5C;margin-top:0;">City Parking India — Verification OTP</h2>
+          <p>Your one-time verification code is:</p>
+          <div style="font-size:28px;font-weight:800;letter-spacing:6px;color:#0052A5;padding:12px 0;">${otp}</div>
+          <p style="font-size:12px;color:#64748b;">Valid for 5 minutes. Do not share this code with anyone.</p>
+        </div>`,
+      );
+      if (!sent) {
+        throw new BadRequestException(
+          'Unable to deliver email OTP right now. Please check email configuration or try again shortly.',
+        );
+      }
+      return { message: 'OTP sent to email', provider };
     }
 
     if (provider === 'mock') {
@@ -359,5 +362,34 @@ export class AuthService {
       ],
     );
     return res.rows[0];
+  }
+
+  async getWallet(userId: string) {
+    const userRes = await this.db.query<{ coins: number; referral_code: string | null }>(
+      `SELECT coins, referral_code FROM users WHERE id = $1`,
+      [userId],
+    );
+    if (userRes.rows.length === 0) throw new UnauthorizedException('User not found');
+    const refCode = userRes.rows[0].referral_code;
+    const refCountRes = refCode
+      ? await this.db.query<{ cnt: string }>(
+          `SELECT COUNT(*)::text AS cnt FROM users WHERE referred_by = $1 AND referral_rewarded = TRUE`,
+          [refCode],
+        )
+      : { rows: [{ cnt: '0' }] };
+    const txRes = await this.db.query(
+      `SELECT id, type, amount_coins, description, reference_id, created_at
+       FROM wallet_transactions
+       WHERE user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 50`,
+      [userId],
+    );
+    return {
+      coins: userRes.rows[0].coins || 0,
+      referralCode: refCode,
+      referralCount: Number(refCountRes.rows[0]?.cnt || '0'),
+      transactions: txRes.rows,
+    };
   }
 }

@@ -79,14 +79,40 @@ export default function BookingsPage() {
   const [ticketCategory, setTicketCategory] = useState('ACCESS_FAILURE');
   const [ticketDesc, setTicketDesc] = useState('');
   const [infoMessage, setInfoMessage] = useState('');
+  const [walletData, setWalletData] = useState<{
+    coins: number;
+    referralCode: string | null;
+    referralCount: number;
+    transactions: {
+      id: string;
+      type: 'CREDIT' | 'DEBIT';
+      amount_coins: number;
+      description: string;
+      reference_id: string | null;
+      created_at: string;
+    }[];
+  } | null>(null);
 
   async function loadBookings() {
     try {
-      const [me, data, veh, tix] = await Promise.all([
+      const [me, data, veh, tix, wal] = await Promise.all([
         apiFetch<AuthUser>('/auth/me'),
         apiFetch<CustomerBooking[]>('/bookings/my'),
         apiFetch<SavedVehicle[]>('/vehicles'),
         apiFetch<SupportTicket[]>('/support/my'),
+        apiFetch<{
+          coins: number;
+          referralCode: string | null;
+          referralCount: number;
+          transactions: {
+            id: string;
+            type: 'CREDIT' | 'DEBIT';
+            amount_coins: number;
+            description: string;
+            reference_id: string | null;
+            created_at: string;
+          }[];
+        }>('/auth/wallet').catch(() => null),
       ]);
       setUser(me);
       const tok = getStoredToken();
@@ -94,6 +120,7 @@ export default function BookingsPage() {
       setBookings(data);
       setVehicles(veh);
       setTickets(tix);
+      if (wal) setWalletData(wal);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Sign in to view your profile & bookings');
     }
@@ -295,17 +322,17 @@ export default function BookingsPage() {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-lime-200 bg-lime-50 px-4 py-3 space-y-1.5 max-w-xs">
+              <div className="rounded-xl border border-lime-200 bg-lime-50 px-4 py-3 space-y-1.5 max-w-sm">
                 <div className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-1.5 text-xs font-bold text-[#3a7a00]">
                     <Coins className="h-4 w-4" /> Rewards Wallet
                   </span>
                   <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-extrabold text-[#0A2E5C] border border-lime-300">
-                    {user.coins ?? 0} Coins
+                    {walletData?.coins ?? user.coins ?? 0} Coins (₹{walletData?.coins ?? user.coins ?? 0})
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-600 leading-snug">
-                  Invite friends: when they complete their 1st booking using your code, you earn <strong>+50 Coins</strong> &amp; they get <strong>+25 Coins</strong> for upcoming offers!
+                  Up to <strong>10 Coins</strong> auto-apply on every booking. Referrals completed: <strong>{walletData?.referralCount ?? 0}</strong> (+50 Coins per friend&apos;s 1st booking).
                 </p>
                 {user.referral_code && (
                   <div className="flex items-center gap-2 text-xs text-slate-700 pt-0.5">
@@ -324,6 +351,44 @@ export default function BookingsPage() {
                   </div>
                 )}
               </div>
+            </section>
+
+            {/* Wallet Transaction History */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="flex items-center gap-2 text-base font-bold text-[#0A2E5C]">
+                  <Coins className="h-4 w-4 text-[#56B400]" /> Wallet Ledger &amp; Coin History
+                </h2>
+                <span className="text-xs font-semibold text-slate-500">
+                  Balance: {walletData?.coins ?? user.coins ?? 0} Coins
+                </span>
+              </div>
+              {walletData?.transactions && walletData.transactions.length > 0 ? (
+                <div className="divide-y divide-slate-100 text-xs">
+                  {walletData.transactions.map((tx) => (
+                    <div key={tx.id} className="py-2 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-slate-800">{tx.description}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {new Date(tx.created_at).toLocaleString()}
+                        </div>
+                      </div>
+                      <span
+                        className={`font-bold ${
+                          tx.type === 'CREDIT' ? 'text-[#56B400]' : 'text-red-600'
+                        }`}
+                      >
+                        {tx.type === 'CREDIT' ? '+' : '-'}
+                        {tx.amount_coins} Coins
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400">
+                  No wallet transactions yet. Refer friends or book a parking spot to earn and redeem coins!
+                </p>
+              )}
             </section>
 
             {/* Saved Vehicles Section */}

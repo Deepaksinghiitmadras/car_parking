@@ -100,7 +100,7 @@ export function Navbar({ onAuthChange }: { onAuthChange?: (user: AuthUser | null
     const digits = mobile.replace(/\D/g, '');
     if (countryCode === '+91') {
       if (!/^[6-9]\d{9}$/.test(digits)) {
-        setError('Please enter a valid 10-digit Indian mobile number (starting with 6–9).');
+        setError('Please enter a valid 10-digit Indian mobile number.');
         return null;
       }
     } else if (digits.length < 7 || digits.length > 15) {

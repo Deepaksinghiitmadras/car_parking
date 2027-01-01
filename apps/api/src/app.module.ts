@@ -17,6 +17,7 @@ import { SupportController } from './support/support.controller';
 import { SupportService } from './support/support.service';
 import { NotificationsController } from './notifications/notifications.controller';
 import { HealthController } from './health.controller';
+import { EmailService } from './email/email.service';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { HealthController } from './health.controller';
   providers: [
     DatabaseService,
     RedisService,
+    EmailService,
     AuthService,
     SpacesService,
     BookingsService,

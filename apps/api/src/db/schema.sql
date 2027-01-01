@@ -394,3 +394,13 @@ CREATE TABLE IF NOT EXISTS payout_requests (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   processed_at TIMESTAMPTZ
 );
+
+CREATE TABLE IF NOT EXISTS wallet_transactions (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type VARCHAR(10) NOT NULL CHECK (type IN ('CREDIT', 'DEBIT')),
+  amount_coins INTEGER NOT NULL CHECK (amount_coins > 0),
+  description TEXT NOT NULL,
+  reference_id VARCHAR(100),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

@@ -517,7 +517,7 @@ export default function HomePage() {
                       FOR DRIVERS — Plan Ahead or Park On-The-Spot
                     </h2>
                     <p className="mt-2 text-sm text-slate-600 max-w-2xl">
-                      Discover verified residential &amp; commercial bays near offices, metros, and markets. Book hourly or daily with live Google Maps traffic &amp; optional EV charging / car wash.
+                      Discover verified residential &amp; commercial parking spots near offices, metros, and markets. Book hourly or daily with live Google Maps traffic &amp; optional EV charging / car wash.
                     </p>
                   </div>
                   <button
@@ -535,7 +535,7 @@ export default function HomePage() {
                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                   <div>
                     <h2 className="text-2xl sm:text-4xl font-extrabold text-[#0A2E5C] leading-tight">
-                      FOR SPACE OWNERS — Turn Idle Bays Into Steady Income
+                      FOR SPACE OWNERS — Turn Idle Parking Spots Into Steady Income
                     </h2>
                     <p className="mt-2 text-sm text-slate-600 max-w-2xl">
                       Monetize unused society, residential, or commercial parking spaces. Set per-day schedules, offer monthly passes, and request payouts anytime.
@@ -574,37 +574,21 @@ export default function HomePage() {
                   />
                 ))}
               </div>
-              <div className="p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6">
-                <div className="max-w-2xl">
-                  <h1 className="text-2xl sm:text-4xl font-extrabold text-[#0A2E5C] leading-tight">
-                    City Parking India — Find Your Spot. Book Your Space. Earn from Your Space.
-                  </h1>
-                  <p className="mt-2 text-sm text-slate-600">
-                    Headquarters: New Delhi, India • <span className="font-semibold text-[#0052A5]">cityparking.in</span>
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-3 shrink-0">
-                  <button
-                    onClick={() =>
-                      window.dispatchEvent(
-                        new CustomEvent('ps-open-signin', { detail: { role: 'CUSTOMER', tab: 'SIGNIN' } }),
-                      )
-                    }
-                    className="rounded-xl bg-[#0052A5] px-5 py-3 text-sm font-semibold text-white hover:bg-[#0A2E5C] shadow-sm"
-                  >
-                    Driver Sign In
-                  </button>
-                  <button
-                    onClick={() =>
-                      window.dispatchEvent(
-                        new CustomEvent('ps-open-signin', { detail: { role: 'OWNER', tab: 'SIGNUP' } }),
-                      )
-                    }
-                    className="rounded-xl border border-[#56B400] bg-lime-50 px-5 py-3 text-sm font-semibold text-[#3a7a00] hover:bg-lime-100"
-                  >
-                    Owner Sign Up
-                  </button>
-                </div>
+            </div>
+
+            {/* 3-Stat Trust Strip + Quick FAQ */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
+              <div className="rounded-2xl border border-sky-100 bg-white p-4 shadow-xs">
+                <div className="text-lg font-extrabold text-[#0052A5]">Verified Societies</div>
+                <p className="text-xs text-slate-500 mt-0.5">Owner &amp; address checked before going live</p>
+              </div>
+              <div className="rounded-2xl border border-sky-100 bg-white p-4 shadow-xs">
+                <div className="text-lg font-extrabold text-[#56B400]">Book in 30 Seconds</div>
+                <p className="text-xs text-slate-500 mt-0.5">Instant confirmation &amp; email entry code</p>
+              </div>
+              <div className="rounded-2xl border border-sky-100 bg-white p-4 shadow-xs">
+                <div className="text-lg font-extrabold text-[#0A2E5C]">Starting ₹25 / hr</div>
+                <p className="text-xs text-slate-500 mt-0.5">Hourly, daily &amp; monthly passes available</p>
               </div>
             </div>
           </section>
@@ -782,7 +766,7 @@ export default function HomePage() {
                       <option value="">All Facilities</option>
                       <option value="CCTV">CCTV Surveillance</option>
                       <option value="SECURITY_DESK">Guarded Society</option>
-                      <option value="COVERED">Covered Bay</option>
+                      <option value="COVERED">Covered Parking</option>
                       <option value="LIGHTING">24x7 Lighting</option>
                     </select>
                   </div>
