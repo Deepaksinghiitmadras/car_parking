@@ -657,7 +657,7 @@ export default function OwnerPage() {
             <img
               src="/banners/earn-income.png"
               alt="Turn Your Unused Parking Space Into Extra Income"
-              className="w-full max-h-[360px] object-contain bg-white"
+              className="w-full aspect-video object-cover bg-white"
             />
             <div className="p-6 text-center text-slate-600 border-t border-slate-100">
               Please sign in using <strong>Owner Sign In</strong> (top-right) to list and manage your parking spaces.

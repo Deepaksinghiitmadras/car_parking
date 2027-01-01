@@ -559,7 +559,7 @@ export default function HomePage() {
               <img
                 src={WELCOME_BANNERS[bannerSlideIdx].src}
                 alt={WELCOME_BANNERS[bannerSlideIdx].alt}
-                className="w-full max-h-[420px] object-contain bg-white"
+                className="w-full aspect-video object-cover bg-white"
               />
               <div className="flex items-center justify-center gap-2 py-3 border-t border-sky-100 bg-sky-50/40">
                 {WELCOME_BANNERS.map((b, idx) => (
