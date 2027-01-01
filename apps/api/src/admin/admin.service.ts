@@ -7,17 +7,27 @@ export class AdminService {
   constructor(private readonly db: DatabaseService) {}
 
   async getDashboardStats() {
-    const [spaces, bookings, revenue] = await Promise.all([
+    const [spaces, bookings, revenue, kyc, reqs, carWash] = await Promise.all([
       this.db.query<{ status: string; count: string }>(
         `SELECT status, COUNT(*)::text AS count FROM parking_spaces GROUP BY status`,
       ),
       this.db.query<{ status: string; count: string }>(
         `SELECT status, COUNT(*)::text AS count FROM bookings GROUP BY status`,
       ),
-      this.db.query<{ gross_inr: string; platform_fee_inr: string }>(
+      this.db.query<{ gross_inr: string; platform_fee_inr: string; owner_payouts_inr: string }>(
         `SELECT COALESCE(SUM(total_inr),0)::text AS gross_inr,
-                COALESCE(SUM(platform_fee_inr),0)::text AS platform_fee_inr
+                COALESCE(SUM(platform_fee_inr),0)::text AS platform_fee_inr,
+                COALESCE(SUM(owner_share_inr),0)::text AS owner_payouts_inr
          FROM bookings WHERE status IN ('CONFIRMED', 'CHECKED_IN', 'COMPLETED')`,
+      ),
+      this.db.query<{ cnt: string }>(
+        `SELECT COUNT(*)::text AS cnt FROM owner_profiles WHERE identity_status = 'SUBMITTED'`,
+      ),
+      this.db.query<{ cnt: string }>(
+        `SELECT COUNT(*)::text AS cnt FROM payout_requests WHERE status = 'PENDING'`,
+      ),
+      this.db.query<{ cnt: string }>(
+        `SELECT COUNT(*)::text AS cnt FROM bookings WHERE include_car_cleaning = TRUE AND status IN ('CONFIRMED', 'CHECKED_IN', 'COMPLETED')`,
       ),
     ]);
 
@@ -25,6 +35,9 @@ export class AdminService {
       spacesByStatus: spaces.rows,
       bookingsByStatus: bookings.rows,
       revenue: revenue.rows[0],
+      pendingKycCount: Number(kyc.rows[0]?.cnt || '0'),
+      pendingPayoutRequestsCount: Number(reqs.rows[0]?.cnt || '0'),
+      carWashBookingsCount: Number(carWash.rows[0]?.cnt || '0'),
     };
   }
 
@@ -387,5 +400,30 @@ export class AdminService {
       );
       return pr;
     });
+  }
+
+  async listCarCleaningPricing() {
+    const res = await this.db.query(
+      `SELECT * FROM car_cleaning_pricing ORDER BY CASE WHEN city = 'DEFAULT' THEN 0 ELSE 1 END, city ASC, locality ASC`,
+    );
+    return res.rows;
+  }
+
+  async upsertCarCleaningPricing(body: { city: string; locality?: string; priceInr: number }) {
+    const city = (body.city || 'DEFAULT').trim();
+    const locality = (body.locality || '').trim();
+    const res = await this.db.query(
+      `INSERT INTO car_cleaning_pricing (city, locality, price_inr, updated_at)
+       VALUES ($1, $2, $3, NOW())
+       ON CONFLICT (city, locality) DO UPDATE SET price_inr = $3, is_active = TRUE, updated_at = NOW()
+       RETURNING *`,
+      [city, locality, Math.max(10, Math.round(body.priceInr))],
+    );
+    return res.rows[0];
+  }
+
+  async deleteCarCleaningPricing(id: string) {
+    await this.db.query(`DELETE FROM car_cleaning_pricing WHERE id = $1 AND city <> 'DEFAULT'`, [id]);
+    return { deleted: true };
   }
 }

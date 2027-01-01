@@ -165,13 +165,26 @@ interface AdminPromo {
 interface AdminStats {
   spacesByStatus: { status: string; count: string }[];
   bookingsByStatus: { status: string; count: string }[];
-  revenue: { gross_inr: string; platform_fee_inr: string };
+  revenue: { gross_inr: string; platform_fee_inr: string; owner_payouts_inr?: string };
+  pendingKycCount?: number;
+  pendingPayoutRequestsCount?: number;
+  carWashBookingsCount?: number;
+}
+
+interface CarCleaningPrice {
+  id: string;
+  city: string;
+  locality: string;
+  price_inr: number;
+  is_active: boolean;
 }
 
 export default function AdminPage() {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [tab, setTab] = useState<'SPACES' | 'BOOKINGS' | 'PAYOUTS' | 'PROMOS' | 'SUPPORT' | 'AUDIT'>('SPACES');
+  const [tab, setTab] = useState<'SPACES' | 'BOOKINGS' | 'PAYOUTS' | 'CAR_WASH' | 'PROMOS' | 'SUPPORT' | 'AUDIT'>('SPACES');
   const [stats, setStats] = useState<AdminStats | null>(null);
+  const [carCleaningPrices, setCarCleaningPrices] = useState<CarCleaningPrice[]>([]);
+  const [newCleanPrice, setNewCleanPrice] = useState({ city: 'Noida', locality: '', priceInr: 150 });
   const [spaces, setSpaces] = useState<AdminSpace[]>([]);
   const [bookings, setBookings] = useState<AdminBooking[]>([]);
   const [payouts, setPayouts] = useState<AdminPayoutRow[]>([]);
@@ -258,7 +271,7 @@ export default function AdminPage() {
 
   async function loadAdmin() {
     try {
-      const [st, sp, bk, py, prReq, pr, tx, al, ob] = await Promise.all([
+      const [st, sp, bk, py, prReq, pr, tx, al, ob, cw] = await Promise.all([
         apiFetch<AdminStats>('/admin/stats'),
         apiFetch<AdminSpace[]>('/admin/spaces'),
         apiFetch<AdminBooking[]>('/admin/bookings'),
@@ -268,6 +281,7 @@ export default function AdminPage() {
         apiFetch<AdminTicket[]>('/support/admin'),
         apiFetch<AuditLog[]>('/admin/audit-logs'),
         apiFetch<{ banner: string }>('/spaces/offer-banner').catch(() => ({ banner: '' })),
+        apiFetch<CarCleaningPrice[]>('/admin/car-cleaning-pricing').catch(() => []),
       ]);
       setStats(st);
       setSpaces(sp);
@@ -278,6 +292,7 @@ export default function AdminPage() {
       setTickets(tx);
       setAuditLogs(al);
       setOfferBanner(ob.banner || '');
+      setCarCleaningPrices(cw);
     } catch (e: unknown) {
       setMessage(e instanceof Error ? e.message : 'Admin access required');
     }
@@ -557,26 +572,42 @@ export default function AdminPage() {
             </form>
 
             {stats && (
-              <div className="mt-5 grid gap-4 sm:grid-cols-3">
+              <div className="mt-5 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
                 <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <div className="text-xs font-semibold uppercase text-slate-500">Gross Booking Value</div>
-                  <div className="mt-1 text-2xl font-bold text-[#0A2E5C]">₹{stats.revenue.gross_inr}</div>
+                  <div className="text-[11px] font-semibold uppercase text-slate-500">Gross Value</div>
+                  <div className="mt-1 text-xl font-bold text-[#0A2E5C]">₹{stats.revenue.gross_inr}</div>
                 </div>
                 <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <div className="text-xs font-semibold uppercase text-slate-500">Platform Commission (10%)</div>
-                  <div className="mt-1 text-2xl font-bold text-emerald-700">₹{stats.revenue.platform_fee_inr}</div>
+                  <div className="text-[11px] font-semibold uppercase text-slate-500">Platform Fee</div>
+                  <div className="mt-1 text-xl font-bold text-emerald-700">₹{stats.revenue.platform_fee_inr}</div>
                 </div>
                 <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <div className="text-xs font-semibold uppercase text-slate-500">Total Listings / Bookings</div>
-                  <div className="mt-1 text-2xl font-bold text-slate-900">
+                  <div className="text-[11px] font-semibold uppercase text-slate-500">Owner Earnings</div>
+                  <div className="mt-1 text-xl font-bold text-[#0052A5]">₹{stats.revenue.owner_payouts_inr ?? 0}</div>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                  <div className="text-[11px] font-semibold uppercase text-slate-500">Listings / Bookings</div>
+                  <div className="mt-1 text-xl font-bold text-slate-900">
                     {spaces.length} / {bookings.length}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-4">
+                  <div className="text-[11px] font-semibold uppercase text-amber-800">Pending KYC / Payouts</div>
+                  <div className="mt-1 text-xl font-bold text-amber-900">
+                    {stats.pendingKycCount ?? 0} / {stats.pendingPayoutRequestsCount ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+                  <div className="text-[11px] font-semibold uppercase text-emerald-800">Car Wash Orders</div>
+                  <div className="mt-1 text-xl font-bold text-emerald-700">
+                    {stats.carWashBookingsCount ?? 0}
                   </div>
                 </div>
               </div>
             )}
 
             <div className="mt-6 flex flex-wrap gap-2">
-              {(['SPACES', 'BOOKINGS', 'PAYOUTS', 'PROMOS', 'SUPPORT', 'AUDIT'] as const).map((t) => (
+              {(['SPACES', 'BOOKINGS', 'PAYOUTS', 'CAR_WASH', 'PROMOS', 'SUPPORT', 'AUDIT'] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
@@ -592,11 +623,13 @@ export default function AdminPage() {
                       ? `Bookings & Payments (${bookings.length})`
                       : t === 'PAYOUTS'
                         ? `Per-Listing Payouts (${payouts.length})`
-                        : t === 'PROMOS'
-                          ? `Promos (${promos.length})`
-                          : t === 'SUPPORT'
-                            ? `Support (${tickets.length})`
-                            : `Audit Logs (${auditLogs.length})`}
+                        : t === 'CAR_WASH'
+                          ? `Car Wash Pricing (${carCleaningPrices.length})`
+                          : t === 'PROMOS'
+                            ? `Promos (${promos.length})`
+                            : t === 'SUPPORT'
+                              ? `Support (${tickets.length})`
+                              : `Audit Logs (${auditLogs.length})`}
                 </button>
               ))}
             </div>
@@ -1170,6 +1203,97 @@ export default function AdminPage() {
                             </td>
                           </tr>
                         ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {tab === 'CAR_WASH' && (
+              <div className="mt-4 space-y-4">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    await apiFetch('/admin/car-cleaning-pricing', {
+                      method: 'POST',
+                      body: JSON.stringify(newCleanPrice),
+                    });
+                    setMessage(`Saved Car Wash price ₹${newCleanPrice.priceInr} for ${newCleanPrice.city}`);
+                    loadAdmin();
+                  }}
+                  className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4"
+                >
+                  <div>
+                    <label className="text-xs font-semibold text-slate-600">City (or DEFAULT)</label>
+                    <input
+                      required
+                      value={newCleanPrice.city}
+                      onChange={(e) => setNewCleanPrice({ ...newCleanPrice, city: e.target.value })}
+                      placeholder="e.g. Noida, Gurgaon, DEFAULT"
+                      className="mt-1 block rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-600">Sector / Locality (optional)</label>
+                    <input
+                      value={newCleanPrice.locality}
+                      onChange={(e) => setNewCleanPrice({ ...newCleanPrice, locality: e.target.value })}
+                      placeholder="Leave blank for whole city"
+                      className="mt-1 block rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-600">Car Wash Price ₹</label>
+                    <input
+                      type="number"
+                      min={10}
+                      required
+                      value={newCleanPrice.priceInr}
+                      onChange={(e) => setNewCleanPrice({ ...newCleanPrice, priceInr: Number(e.target.value) })}
+                      className="mt-1 block w-28 rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-[#0052A5] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0A2E5C]"
+                  >
+                    Save Location Price
+                  </button>
+                </form>
+
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">City</th>
+                        <th className="px-4 py-3">Sector / Locality</th>
+                        <th className="px-4 py-3">Price</th>
+                        <th className="px-4 py-3">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {carCleaningPrices.map((cp) => (
+                        <tr key={cp.id}>
+                          <td className="px-4 py-3 font-bold text-[#0A2E5C]">{cp.city}</td>
+                          <td className="px-4 py-3 text-xs text-slate-600">{cp.locality || 'All Localities'}</td>
+                          <td className="px-4 py-3 font-bold text-emerald-700">₹{cp.price_inr}</td>
+                          <td className="px-4 py-3">
+                            {cp.city !== 'DEFAULT' ? (
+                              <button
+                                onClick={async () => {
+                                  await apiFetch(`/admin/car-cleaning-pricing/${cp.id}`, { method: 'DELETE' });
+                                  loadAdmin();
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" /> Delete
+                              </button>
+                            ) : (
+                              <span className="text-xs text-slate-400">Default Fallback</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>

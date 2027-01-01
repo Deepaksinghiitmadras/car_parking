@@ -85,22 +85,42 @@ export class BookingsService {
       commission_percent: number;
       ev_charging_cost_inr?: number;
       car_cleaning_cost_inr?: number;
+      city?: string;
+      locality?: string;
     }>(
-      `SELECT hourly_rate_inr, commission_percent, ev_charging_cost_inr, car_cleaning_cost_inr
-       FROM parking_spaces WHERE id = $1 AND status = 'APPROVED'`,
+      `SELECT ps.hourly_rate_inr, ps.commission_percent, ps.ev_charging_cost_inr, ps.car_cleaning_cost_inr,
+              p.city, p.locality
+       FROM parking_spaces ps
+       JOIN properties p ON p.id = ps.property_id
+       WHERE ps.id = $1 AND ps.status = 'APPROVED'`,
       [spaceId],
     );
     if (spaceRes.rows.length === 0) {
       throw new NotFoundException('Approved parking space not found');
     }
 
-    const { hourly_rate_inr, commission_percent, ev_charging_cost_inr, car_cleaning_cost_inr } =
+    const { hourly_rate_inr, commission_percent, ev_charging_cost_inr, car_cleaning_cost_inr, city, locality } =
       spaceRes.rows[0];
     const hours = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60)));
     const rawBaseParking = hours * hourly_rate_inr;
     const baseParkingInr = isMonthlyPass ? Math.round(rawBaseParking * 0.75) : rawBaseParking;
     const evAddonInr = includeEvCharging ? ev_charging_cost_inr || 40 : 0;
-    const cleanAddonInr = includeCarCleaning ? car_cleaning_cost_inr || 150 : 0;
+    let cleanAddonInr = 0;
+    if (includeCarCleaning) {
+      const cleanRes = await this.db.query<{ price_inr: number }>(
+        `SELECT price_inr FROM car_cleaning_pricing
+         WHERE is_active = TRUE
+           AND (
+             (LOWER(city) = LOWER($1) AND LOWER(locality) = LOWER($2))
+             OR (LOWER(city) = LOWER($1) AND locality = '')
+             OR (city = 'DEFAULT' AND locality = '')
+           )
+         ORDER BY CASE WHEN LOWER(city) = LOWER($1) AND LOWER(locality) = LOWER($2) THEN 0 WHEN LOWER(city) = LOWER($1) THEN 1 ELSE 2 END
+         LIMIT 1`,
+        [city || '', locality || ''],
+      );
+      cleanAddonInr = cleanRes.rows[0]?.price_inr ?? car_cleaning_cost_inr ?? 150;
+    }
     const parkingChargeInr = baseParkingInr + evAddonInr + cleanAddonInr;
     const platformFeeInr = Math.round((parkingChargeInr * commission_percent) / 100);
     const gstInr = Math.round(platformFeeInr * 0.18);

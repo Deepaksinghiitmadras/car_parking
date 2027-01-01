@@ -129,6 +129,11 @@ export class AuthService {
 
   async loginWithPassword(identifier: string, password: string) {
     const id = identifier.trim();
+    const failKey = `login_fail:${id.toLowerCase()}`;
+    const fails = Number((await this.redis.getValue(failKey)) || '0');
+    if (fails >= 5) {
+      throw new HttpException('Too many failed login attempts. Please wait 5 minutes.', HttpStatus.TOO_MANY_REQUESTS);
+    }
     const res = await this.db.query<UserRow & { password_hash: string | null }>(
       `SELECT id, role, name, mobile, email, profile_photo_url, referral_code, coins, password_hash FROM users
        WHERE mobile = $1 OR LOWER(email) = LOWER($1)
@@ -136,11 +141,14 @@ export class AuthService {
       [id],
     );
     if (res.rows.length === 0 || !res.rows[0].password_hash) {
+      await this.redis.setValue(failKey, String(fails + 1), 300);
       throw new UnauthorizedException('Invalid credentials or password not set (use OTP Sign In)');
     }
     if (!this.verifyPassword(password, res.rows[0].password_hash)) {
+      await this.redis.setValue(failKey, String(fails + 1), 300);
       throw new UnauthorizedException('Invalid mobile/email or password');
     }
+    await this.redis.releaseLock(failKey);
     const { password_hash: _, ...user } = res.rows[0];
     const accessToken = await this.jwtService.signAsync({
       sub: user.id,

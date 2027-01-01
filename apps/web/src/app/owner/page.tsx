@@ -1116,7 +1116,7 @@ export default function OwnerPage() {
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="font-bold text-slate-700">Facilities:</span>
-                    {['CCTV', 'COVERED', 'EV_CHARGING', 'CAR_CLEANING', 'SECURITY_DESK'].map((f) => (
+                    {['CCTV', 'COVERED', 'EV_CHARGING', 'SECURITY_DESK'].map((f) => (
                       <label key={f} className="flex items-center gap-1 cursor-pointer">
                         <input
                           type="checkbox"
@@ -1134,30 +1134,22 @@ export default function OwnerPage() {
                       </label>
                     ))}
                   </div>
-                  {(form.facilities.includes('EV_CHARGING') ||
-                    form.facilities.includes('CAR_CLEANING')) && (
-                    <div className="grid grid-cols-2 gap-2">
-                      {form.facilities.includes('EV_CHARGING') && (
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
-                            EV Charging Fee (₹ per session)
-                          </label>
-                          <input
-                            type="number"
-                            placeholder="e.g. 40"
-                            value={form.evChargingCostInr}
-                            onChange={(e) =>
-                              setForm({ ...form, evChargingCostInr: Number(e.target.value) })
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                          />
-                        </div>
-                      )}
-                      {form.facilities.includes('CAR_CLEANING') && (
-                        <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] text-[#0A2E5C]">
-                          <strong>Car Cleaning:</strong> Managed &amp; priced by City Parking India Admin when a driver selects Car Cleaning.
-                        </div>
-                      )}
+                  {form.facilities.includes('EV_CHARGING') && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
+                          EV Charging Fee (₹ per session)
+                        </label>
+                        <input
+                          type="number"
+                          placeholder="e.g. 40"
+                          value={form.evChargingCostInr}
+                          onChange={(e) =>
+                            setForm({ ...form, evChargingCostInr: Number(e.target.value) })
+                          }
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
                     </div>
                   )}
                   <div className="flex flex-wrap items-center gap-3 pt-1">

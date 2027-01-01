@@ -404,3 +404,17 @@ CREATE TABLE IF NOT EXISTS wallet_transactions (
   reference_id VARCHAR(100),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS car_cleaning_pricing (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  city VARCHAR(100) NOT NULL,
+  locality VARCHAR(150) NOT NULL DEFAULT '',
+  price_inr INTEGER NOT NULL CHECK (price_inr > 0),
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (city, locality)
+);
+
+INSERT INTO car_cleaning_pricing (city, locality, price_inr)
+VALUES ('DEFAULT', '', 150)
+ON CONFLICT (city, locality) DO NOTHING;

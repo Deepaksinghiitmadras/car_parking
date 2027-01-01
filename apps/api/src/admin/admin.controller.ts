@@ -141,4 +141,19 @@ export class AdminController {
   deletePromo(@Param('id') id: string) {
     return this.adminService.deletePromo(id);
   }
+
+  @Get('car-cleaning-pricing')
+  listCarCleaningPricing() {
+    return this.adminService.listCarCleaningPricing();
+  }
+
+  @Post('car-cleaning-pricing')
+  upsertCarCleaningPricing(@Body() body: { city: string; locality?: string; priceInr: number }) {
+    return this.adminService.upsertCarCleaningPricing(body);
+  }
+
+  @Delete('car-cleaning-pricing/:id')
+  deleteCarCleaningPricing(@Param('id') id: string) {
+    return this.adminService.deleteCarCleaningPricing(id);
+  }
 }
